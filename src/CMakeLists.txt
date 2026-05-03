@@ -1,54 +1,67 @@
 cmake_minimum_required(VERSION 3.16)
 
-add_subdirectory(mylly)
+set(SOURCES camera.cc
+            gllelu.cc
+            himmeli.cc
+            model.cc
+            os_info.cc
+            path.cc
+            shader.cc
+            text_bitmap.cc
+            texture.cc)
 
-set(SAMPLES bitmap_font
-            blending
-            compute_particles
-            cubemaps
-            deferred
-            hello_triangle
-            lgl_1
-            lgl_2_basic
-            lgl_2_textured
-            lgl_2
-            normalmap
-            obj_models
-            postprocessing
-            shadowmap
-            shadowmap_omni
-            stencil
-            varjostinlelu
-            PARENT_SCOPE)
+set(HEADERS api_decl.hh
+            camera.hh
+            gllelu.hh
+            gllelu_main.hh
+            himmeli.hh
+            model.hh
+            os_info.hh
+            path.hh
+            shader.hh
+            shapes.hh
+            text_bitmap.hh
+            texture.hh)
 
-set(ES3_SAMPLES es3_bitmap_font
-                es3_cubemaps
-                es3_triangle
-                PARENT_SCOPE)
+list(APPEND SOURCES glad/src/gles2.c)
+list(APPEND HEADERS glad/include/glad/gles2.h
+                    glad/include/KHR/khrplatform.h)
 
-function(create_sample name)
-    add_executable(${name} src/${name}.cc)
+add_library(single_header STATIC lib_impl.cc)
+set_target_properties(single_header PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(single_header stb tinyobjloader)
 
-    if(WIN32)
-        # This only works with generated VS solutions
-        # When using VS builtin cmake support you must edit CMakeSettings.json instead
-        set(VSENV "GLLELU_DATADIR=${CMAKE_SOURCE_DIR}")
-        # Only set the correct subsystem for release builds
-        # This way we can easily see console output in debug builds
-        set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>
-                                                 VS_DEBUGGER_ENVIRONMENT "${VSENV}")
+add_library(mylly SHARED ${SOURCES} ${HEADERS})
+
+if(WIN32)
+    target_compile_definitions(mylly PRIVATE MYLLY_EXPORTS)
+    set_target_properties(mylly PROPERTIES PREFIX "")
+endif()
+
+if(UNIX AND NOT EMSCRIPTEN)
+    target_compile_options(mylly PRIVATE "-fvisibility=hidden")
+    if(NOT SYSTEM_SDL)
+        target_link_options(mylly PUBLIC "-Wl,--enable-new-dtags")
+        set_target_properties(mylly PROPERTIES INSTALL_RPATH "\${ORIGIN}")
     endif()
+endif()
 
-    if(UNIX AND NOT EMSCRIPTEN)
-        target_link_options(${name} PUBLIC "-Wl,--enable-new-dtags")
-        set_target_properties(${name} PROPERTIES INSTALL_RPATH "\${ORIGIN}")
-    endif()
+if(MSVC)
+    target_compile_options(mylly PRIVATE /W4 /wd4251)
+    target_compile_definitions(mylly PRIVATE _CRT_SECURE_NO_WARNINGS)
+elseif(NOT EMSCRIPTEN)
+    target_compile_options(mylly PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+    # GCC gives this warning with designated initializers on C++20 but not C
+    # Vulkan structs generally have sane defaults when left zero initialized
+    target_compile_options(mylly PRIVATE -Wno-missing-field-initializers)
+endif()
 
-    if(MSVC)
-        target_compile_options(${name} PRIVATE /W4 /wd4251)
-    elseif(NOT EMSCRIPTEN)
-        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
-    endif()
+target_compile_definitions(mylly PUBLIC GLAD_API_CALL_EXPORT
+                                 PRIVATE GLAD_API_CALL_EXPORT_BUILD)
 
-    target_link_libraries(${name} mylly)
-endfunction()
+target_include_directories(mylly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+                                        ${CMAKE_CURRENT_SOURCE_DIR}/glad/include)
+
+target_link_libraries(mylly SDL3::SDL3
+                            glm::glm
+                            single_header)

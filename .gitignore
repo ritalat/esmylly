@@ -6,3 +6,4 @@ install/
 .vscode/
 out/
 CMakeSettings.json
+gltf-samples/

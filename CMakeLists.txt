@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 if(NOT CMAKE_BUILD_TYPE)
@@ -14,11 +14,6 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 endif()
 
 set(SYSTEM_SDL OFF CACHE BOOL "...")
-set(USE_GLES OFF CACHE BOOL "...")
-
-if(EMSCRIPTEN OR ANDROID OR USE_GLES)
-    add_compile_definitions(USE_GLES=1)
-endif()
 
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -34,6 +29,8 @@ endif()
 add_subdirectory(external)
 
 add_subdirectory(src)
+
+add_subdirectory(tests)
 
 if(MINGW)
     # Find MinGW runtime libraries (only tested with Arch and MSYS2)
@@ -53,48 +50,31 @@ if(MINGW)
     endif()
 endif()
 
-if(EMSCRIPTEN OR ANDROID OR USE_GLES)
-    if(EMSCRIPTEN)
-        set(CMAKE_EXECUTABLE_SUFFIX ".html")
-        add_compile_options(-sNO_DISABLE_EXCEPTION_CATCHING)
-        add_link_options(--embed-file ${CMAKE_SOURCE_DIR}/shaders/@shaders/
-                         --preload-file ${CMAKE_SOURCE_DIR}/assets/@assets/
-                         --shell-file=${EMSCRIPTEN_ROOT_PATH}/src/shell_minimal.html
-                         -sNO_DISABLE_EXCEPTION_CATCHING
-                         -sALLOW_MEMORY_GROWTH
-                         -sMIN_WEBGL_VERSION=2)
-    endif()
-    if(ANDROID)
-        add_library(main SHARED src/mylly/android_main.cc
-                                src/es3_triangle.cc
-                                src/es3_bitmap_font.cc
-                                src/es3_cubemaps.cc)
-        target_link_libraries(main mylly)
-    else()
-        foreach(ES3_SAMPLE ${ES3_SAMPLES})
-            create_sample(${ES3_SAMPLE})
-        endforeach()
-    endif()
-else()
-    foreach(SAMPLE ${SAMPLES})
-        create_sample(${SAMPLE})
-    endforeach()
+if(EMSCRIPTEN)
+    set(CMAKE_EXECUTABLE_SUFFIX ".html")
+    add_compile_options(-sNO_DISABLE_EXCEPTION_CATCHING)
+    add_link_options(--embed-file ${CMAKE_SOURCE_DIR}/shaders/@shaders/
+                        --preload-file ${CMAKE_SOURCE_DIR}/assets/@assets/
+                        --shell-file=${EMSCRIPTEN_ROOT_PATH}/src/shell_minimal.html
+                        -sNO_DISABLE_EXCEPTION_CATCHING
+                        -sALLOW_MEMORY_GROWTH
+                        -sMIN_WEBGL_VERSION=2)
 endif()
 
+foreach(SAMPLE ${SAMPLES})
+    create_sample(${SAMPLE})
+endforeach()
+
 if(EMSCRIPTEN)
-    foreach(ES3_SAMPLE ${ES3_SAMPLES})
-        install(FILES ${CMAKE_BINARY_DIR}/${ES3_SAMPLE}.data
-                      ${CMAKE_BINARY_DIR}/${ES3_SAMPLE}.html
-                      ${CMAKE_BINARY_DIR}/${ES3_SAMPLE}.js
-                      ${CMAKE_BINARY_DIR}/${ES3_SAMPLE}.wasm
+    foreach(SAMPLE ${SAMPLES})
+        install(FILES ${CMAKE_BINARY_DIR}/${SAMPLE}.data
+                      ${CMAKE_BINARY_DIR}/${SAMPLE}.html
+                      ${CMAKE_BINARY_DIR}/${SAMPLE}.js
+                      ${CMAKE_BINARY_DIR}/${SAMPLE}.wasm
                       DESTINATION ".")
     endforeach()
-elseif(NOT ANDROID)
-    if(USE_GLES)
-        install(TARGETS ${ES3_SAMPLES} mylly RUNTIME DESTINATION ".")
-    else()
-        install(TARGETS ${SAMPLES} mylly RUNTIME DESTINATION ".")
-    endif()
+else()
+    install(TARGETS ${SAMPLES} mylly RUNTIME DESTINATION ".")
     if(NOT SYSTEM_SDL)
         install(TARGETS SDL3-shared RUNTIME DESTINATION ".")
     endif()
