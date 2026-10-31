@@ -1,9 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(SAMPLES bitmap_font
-            cubemaps
-            normalmap
-            triangle
+set(SAMPLES gltfview
             PARENT_SCOPE)
 
 function(create_sample name)

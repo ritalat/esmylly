@@ -51,6 +51,8 @@ public:
     unsigned int windowId() const;
     void findGamepad();
     SDL_Gamepad *gamepad() const;
+    bool headless() const;
+    void captureFrame(std::string_view path) const;
 
 private:
     SDL_Window *m_window;
@@ -60,6 +62,7 @@ private:
     bool m_fullscreen;
     bool m_mouseGrab;
     bool m_windowedMouseGrab;
+    bool m_headless;
     SDL_Gamepad *m_gamepad;
     SDL_JoystickID m_gamepadId;
 };

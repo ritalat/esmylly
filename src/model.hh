@@ -1,39 +1,61 @@
 #pragma once
 
 #include "api_decl.hh"
+#include "shader.hh"
+#include "shader_set.hh"
+#include "texture.hh"
 
 #include "glm/glm.hpp"
 
-#include <string_view>
+#include <cstddef>
+#include <string>
+#include <vector>
 
-struct Vertex
+struct ModelUBO
 {
-    bool operator==(const Vertex &other) const;
-    glm::vec3 position;
-    glm::vec3 normal;
-    glm::vec2 texcoord;
+    glm::mat4 model;
+    glm::mat4 normalMat;
 };
 
-template <>
-struct std::hash<Vertex> {
-    size_t operator()(const Vertex &vertex) const;
+struct MaterialUBO
+{
+    glm::vec4 colorFactor;
+    float normalScale;
+    float shininess;
+    float pad0;
+    float pad1;
 };
 
-class MYLLY_API Model
+struct GLRenderState
+{
+    unsigned int boundVAO;
+    unsigned int modelUBO;
+    unsigned int boundMaterialUBO;
+    Shader *boundShader;
+};
+
+struct Prim
+{
+    unsigned int vao;
+    unsigned int indexCount;
+    unsigned int indexByteOffset;
+    unsigned int indexComponentType;
+    Texture *colorTexture;
+    Texture *normalTexture;
+    unsigned int materialUBO;
+    ShaderCaps caps;
+};
+
+class MYLLY_API Mesh
 {
 public:
-    Model(std::string_view file);
-    ~Model();
-    Model(const Model &) = delete;
-    Model &operator=(const Model &) = delete;
-    unsigned int vertices() const;
-    unsigned int indices() const;
-    unsigned int vao() const;
+    void addPrim(Prim prim);
+    void draw(ShaderSet &shaders, const glm::mat4 &world, GLRenderState &state) const;
 
 private:
-    unsigned int m_numVertices;
-    unsigned int m_numIndices;
-    unsigned int m_VAO;
-    unsigned int m_VBO;
-    unsigned int m_EBO;
+    std::vector<Prim> m_prims;
 };
+
+unsigned int createGLBuffer(unsigned int target, const void *data, size_t byteLength);
+void setVertexAttrib(unsigned int location, int numComponents, unsigned int glComponentType,
+                     bool normalized, int strideBytes, size_t offsetBytes);

@@ -7,9 +7,13 @@
 #include "SDL3/SDL.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <vector>
 #if defined(__EMSCRIPTEN__)
 #include <unistd.h>
 #endif
@@ -26,12 +30,21 @@ GLlelu::GLlelu(int argc, char *argv[], GLVersion glVersion):
     m_fullscreen(false),
     m_mouseGrab(false),
     m_windowedMouseGrab(false),
+    m_headless(false),
     m_gamepad(nullptr)
 {
     (void)glVersion;
 #if defined(__EMSCRIPTEN__)
     dup2(1, 2);
 #endif
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--headless")
+            m_headless = true;
+    }
+
+    if (m_headless && !getenv("SDL_VIDEODRIVER"))
+        setenv("SDL_VIDEODRIVER", "offscreen", 1);
+
     if (argc > 0) {
         Path exe = Path(argv[0]).filename();
         fprintf(stderr, "Starting %s (%s)\n", WINDOW_NAME, cpath(exe));
@@ -100,7 +113,8 @@ GLlelu::GLlelu(int argc, char *argv[], GLVersion glVersion):
     fprintf(stderr, "OpenGL Shading Language version: %s\n",
                     glGetString(GL_SHADING_LANGUAGE_VERSION));
 
-    SDL_ShowWindow(m_window);
+    if (!m_headless)
+        SDL_ShowWindow(m_window);
 }
 
 GLlelu::~GLlelu()
@@ -175,6 +189,11 @@ SDL_AppResult GLlelu::event(SDL_Event *event)
 
 SDL_AppResult GLlelu::iterate()
 {
+    if (m_headless) {
+        captureFrame("out.bmp");
+        return SDL_APP_SUCCESS;
+    }
+
     SDL_GL_SwapWindow(m_window);
     return SDL_APP_CONTINUE;
 }
@@ -258,4 +277,33 @@ void GLlelu::findGamepad()
 SDL_Gamepad *GLlelu::gamepad() const
 {
     return m_gamepad;
+}
+
+bool GLlelu::headless() const
+{
+    return m_headless;
+}
+
+void GLlelu::captureFrame(std::string_view path) const
+{
+    size_t rowBytes = static_cast<size_t>(m_fbSize.width) * 4;
+    std::vector<unsigned char> pixels(rowBytes * static_cast<size_t>(m_fbSize.height));
+    glReadPixels(0, 0, m_fbSize.width, m_fbSize.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
+    std::vector<unsigned char> flipped(pixels.size());
+    for (int y = 0; y < m_fbSize.height; ++y)
+        memcpy(flipped.data() + static_cast<size_t>(y) * rowBytes,
+               pixels.data() + static_cast<size_t>(m_fbSize.height - 1 - y) * rowBytes, rowBytes);
+
+    SDL_Surface *surface = SDL_CreateSurfaceFrom(m_fbSize.width, m_fbSize.height, SDL_PIXELFORMAT_RGBA32,
+                                                 flipped.data(), static_cast<int>(rowBytes));
+
+    if (!surface)
+        throw std::runtime_error(std::string("Failed to create surface for frame capture: ") + SDL_GetError());
+
+    bool ok = SDL_SaveBMP(surface, std::string(path).c_str());
+    SDL_DestroySurface(surface);
+
+    if (!ok)
+        throw std::runtime_error(std::string("Failed to save captured frame: ") + SDL_GetError());
 }

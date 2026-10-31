@@ -7,3 +7,4 @@ install/
 out/
 CMakeSettings.json
 gltf-samples/
+out*.bmp

@@ -9,11 +9,49 @@
 #include <stdexcept>
 #include <string_view>
 
+GLenum channelsToFormat(int n)
+{
+    if (n == 1) {
+        return GL_RED;
+    } else if (n == 3) {
+        return GL_RGB;
+    } else {
+        return GL_RGBA;
+    }
+}
+
 Texture::Texture(std::string_view file, bool flip):
     m_id(0)
 {
     stbi_set_flip_vertically_on_load(flip);
 
+    int width, height, channels;
+    Path texturePath = getAssetPath(file);
+
+    unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &channels, 0);
+
+    if (!data)
+        throw std::runtime_error("Failed to load texture: " + texturePath.string());
+
+    genTexture(width, height, channels, data);
+
+    stbi_image_free(data);
+}
+
+Texture::Texture(int width, int height, int channels, const unsigned char *data):
+    m_id(0)
+{
+    genTexture(width, height, channels, data);
+}
+
+Texture::~Texture()
+{
+    if (m_id)
+        glDeleteTextures(1, &m_id);
+}
+
+void Texture::genTexture(int width, int height, int channels, const unsigned char *data)
+{
     glGenTextures(1, &m_id);
     glBindTexture(GL_TEXTURE_2D, m_id);
 
@@ -22,34 +60,9 @@ Texture::Texture(std::string_view file, bool flip):
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    auto channelsToFormat = [](int n){
-        if (n == 1) {
-            return GL_RED;
-        } else if (n == 3) {
-            return GL_RGB;
-        } else {
-            return GL_RGBA;
-        }
-    };
-
-    int width, height, nrChannels;
-    Path texturePath = getAssetPath(file);
-
-    unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &nrChannels, 0);
-
-    if (!data)
-        throw std::runtime_error("Failed to load texture: " + texturePath.string() + FILE_ERROR_HINT);
-
-    GLenum format = channelsToFormat(nrChannels);
+    GLenum format = channelsToFormat(channels);
     glTexImage2D(GL_TEXTURE_2D, 0, format == GL_RED ? GL_R8 : format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
     glGenerateMipmap(GL_TEXTURE_2D);
-    stbi_image_free(data);
-}
-
-Texture::~Texture()
-{
-    if (m_id)
-        glDeleteTextures(1, &m_id);
 }
 
 void Texture::activate(int unit)
@@ -107,7 +120,7 @@ Cubemap::Cubemap(const std::array<std::string_view, 6> &files):
         unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &nrChannels, 0);
 
         if (!data)
-            throw std::runtime_error("Failed to load texture: " + texturePath.string() + FILE_ERROR_HINT);
+            throw std::runtime_error("Failed to load texture: " + texturePath.string());
 
         glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<int>(i), 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
         stbi_image_free(data);

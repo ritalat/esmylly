@@ -49,7 +49,7 @@ std::string slurpFile(const Path &path)
     std::ifstream stream(path);
 
     if (!stream)
-        throw std::runtime_error("Failed to read file: " + path.string() + FILE_ERROR_HINT);
+        throw std::runtime_error("Failed to read file: " + path.string());
 
     return std::string( (std::istreambuf_iterator<char>(stream)),
                         (std::istreambuf_iterator<char>()) );

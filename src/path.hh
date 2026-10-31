@@ -8,9 +8,6 @@
 
 using Path = std::filesystem::path;
 
-#define FILE_ERROR_HINT "\n\nHint: Assets and shaders are searched from the current working directory\n" \
-                        "You can change the search path by setting GLLELU_DATADIR"
-
 #ifdef WIN32
 // Windows std path is internally wchar :/
 #define cpath(path) path.string().data()

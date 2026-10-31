@@ -22,6 +22,8 @@ public:
     void use();
     unsigned int id() const;
 
+    void bindUniformBlock(std::string_view name, int binding);
+
     void setBool(std::string_view name, bool value);
     void setInt(std::string_view name, int value);
     void setFloat(std::string_view name, float value);
@@ -38,8 +40,10 @@ public:
     void setMat4(std::string_view name, const glm::mat4 &value);
 
 private:
+    int getUniformBlockIndex(std::string_view name);
     int getUniformLocation(std::string_view name);
 
     unsigned int m_id;
+    std::unordered_map<std::string, unsigned int> m_uniformBlockIndices;
     std::unordered_map<std::string, int> m_uniformLocations;
 };

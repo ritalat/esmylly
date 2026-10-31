@@ -14,5 +14,6 @@ add_subdirectory(glm)
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/stb)
 
-add_library(tinyobjloader INTERFACE)
-target_include_directories(tinyobjloader SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/tinyobjloader)
+add_library(tinygltf INTERFACE)
+target_include_directories(tinygltf SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/tinygltf)
+target_compile_definitions(tinygltf INTERFACE TINYGLTF_NO_STB_IMAGE_WRITE)

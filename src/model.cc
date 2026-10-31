@@ -1,139 +1,66 @@
 #include "model.hh"
 
-#include "path.hh"
+#include "shader_set.hh"
 
 #include "glad/gles2.h"
-#define GLM_ENABLE_EXPERIMENTAL
-#include "glm/glm.hpp"
-#include "glm/gtx/hash.hpp"
-#include "tiny_obj_loader.h"
 
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
+#include <cstdint>
 
-bool Vertex::operator==(const Vertex &other) const {
-    return position == other.position &&
-           normal == other.normal &&
-           texcoord == other.texcoord;
-}
-
-size_t std::hash<Vertex>::operator()(const Vertex &vertex) const {
-    return hash<glm::vec3>()(vertex.position) ^
-           (hash<glm::vec3>()(vertex.normal) << 1) ^
-           (hash<glm::vec2>()(vertex.texcoord) << 2);
-}
-
-Model::Model(std::string_view file):
-    m_numVertices(0),
-    m_numIndices(0),
-    m_VAO(0),
-    m_VBO(0),
-    m_EBO(0)
+void Mesh::addPrim(Prim prim)
 {
-    Path objPath = getAssetPath(file);
+    m_prims.push_back(prim);
+}
 
-    tinyobj::attrib_t attrib;
-    std::vector<tinyobj::shape_t> shapes;
-    std::vector<tinyobj::material_t> materials;
+void Mesh::draw(ShaderSet &shaders, const glm::mat4 &world, GLRenderState &state) const
+{
+    ModelUBO modelData {
+        .model = world,
+        .normalMat = glm::transpose(glm::inverse(world))
+    };
+    glBindBuffer(GL_UNIFORM_BUFFER, state.modelUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(modelData), &modelData);
 
-    std::string warn;
-    std::string err;
-
-    tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, cpath(objPath), cpath(assetdir()));
-
-    if (!warn.empty())
-        fprintf(stderr, "TinyObj warn: %s\n", warn.c_str());
-
-    if (!err.empty())
-        throw std::runtime_error("TinyObj err: " + err + FILE_ERROR_HINT);
-
-    std::vector<Vertex> vertices;
-    std::vector<unsigned int> indices;
-    std::unordered_map<Vertex, unsigned int> uniqueVertices;
-    int cvert = 0;
-    int cuvert = 0;
-
-    for (const tinyobj::shape_t &shape : shapes) {
-        for (const tinyobj::index_t &index : shape.mesh.indices) {
-            Vertex vert;
-            vert.position.x = attrib.vertices[3 * index.vertex_index + 0];
-            vert.position.y = attrib.vertices[3 * index.vertex_index + 1];
-            vert.position.z = attrib.vertices[3 * index.vertex_index + 2];
-            vert.normal.x = attrib.normals[3 * index.normal_index + 0];
-            vert.normal.y = attrib.normals[3 * index.normal_index + 1];
-            vert.normal.z = attrib.normals[3 * index.normal_index + 2];
-            vert.texcoord.x = attrib.texcoords[2 * index.texcoord_index + 0];
-            vert.texcoord.y = attrib.texcoords[2 * index.texcoord_index + 1];
-
-#if 0
-            vertices.push_back(vert);
-            ++cvert;
-#else
-            if (uniqueVertices.count(vert) == 0) {
-                uniqueVertices[vert] = static_cast<unsigned int>(vertices.size());
-                vertices.push_back(vert);
-                ++cuvert;
-            }
-            indices.push_back(uniqueVertices[vert]);
-            ++cvert;
-#endif
+    for (const Prim &prim : m_prims) {
+        Shader *shader = shaders.select(prim.caps);
+        if (!shader)
+            continue;
+        if (state.boundShader != shader) {
+            shader->use();
+            state.boundShader = shader;
         }
+        if (state.boundVAO != prim.vao) {
+            glBindVertexArray(prim.vao);
+            state.boundVAO = prim.vao;
+        }
+        if (state.boundMaterialUBO != prim.materialUBO) {
+            glBindBufferBase(GL_UNIFORM_BUFFER, 3, prim.materialUBO);
+            state.boundMaterialUBO = prim.materialUBO;
+        }
+
+        prim.colorTexture->activate(0);
+        if (prim.normalTexture) {
+            prim.normalTexture->activate(1);
+        }
+        glDrawElements(GL_TRIANGLES, static_cast<int>(prim.indexCount), prim.indexComponentType,
+                       reinterpret_cast<void *>(static_cast<uintptr_t>(prim.indexByteOffset)));
     }
 
-    m_numVertices = static_cast<unsigned int>(vertices.size());
-    m_numIndices = static_cast<unsigned int>(indices.size());
-
-    //fprintf(stderr, "Loaded model: %s\n\tTotal vertices: %d\n\tUnique vertices: %d\n", file.data(), cvert, cuvert);
-
-    glGenVertexArrays(1, &m_VAO);
-    glBindVertexArray(m_VAO);
-
-    glGenBuffers(1, &m_VBO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
-    glBufferData(GL_ARRAY_BUFFER, m_numVertices * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, normal));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, texcoord));
-    glEnableVertexAttribArray(2);
-
-    glGenBuffers(1, &m_EBO);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_EBO);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, m_numIndices * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
-Model::~Model()
+unsigned int createGLBuffer(unsigned int target, const void *data, size_t byteLength)
 {
-    if (m_VAO)
-        glDeleteVertexArrays(1, &m_VAO);
-
-    if (m_VBO)
-        glDeleteBuffers(1, &m_VBO);
-
-    if (m_EBO)
-        glDeleteBuffers(1, &m_EBO);
+    unsigned int buf;
+    glGenBuffers(1, &buf);
+    glBindBuffer(target, buf);
+    glBufferData(target, static_cast<GLsizeiptr>(byteLength), data, GL_STATIC_DRAW);
+    return buf;
 }
 
-unsigned int Model::vertices() const
+void setVertexAttrib(unsigned int location, int numComponents, unsigned int glComponentType,
+                     bool normalized, int strideBytes, size_t offsetBytes)
 {
-    return m_numVertices;
-}
-
-unsigned int Model::indices() const
-{
-    return m_numIndices;
-}
-
-unsigned int Model::vao() const
-{
-    return m_VAO;
+    glVertexAttribPointer(location, numComponents, glComponentType, normalized ? GL_TRUE : GL_FALSE,
+                          strideBytes, reinterpret_cast<void *>(offsetBytes));
+    glEnableVertexAttribArray(location);
 }

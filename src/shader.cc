@@ -17,12 +17,12 @@ Shader::Shader(std::string_view vert, std::string_view frag):
 {
     std::string vertCode = slurpFile(getShaderPath(vert));
     if (vertCode.empty())
-        throw std::runtime_error("Failed to read shader file: " + std::string(vert) + FILE_ERROR_HINT);
+        throw std::runtime_error("Failed to read shader file: " + std::string(vert));
     const char *vertCodeStr = vertCode.data();
 
     std::string fragCode = slurpFile(getShaderPath(frag));
     if (fragCode.empty())
-        throw std::runtime_error("Failed to read shader file: " + std::string(frag) + FILE_ERROR_HINT);
+        throw std::runtime_error("Failed to read shader file: " + std::string(frag));
     const char *fragCodeStr = fragCode.data();
 
     int success;
@@ -75,7 +75,7 @@ Shader::Shader(std::string_view comp):
 {
     std::string compCode = slurpFile(getShaderPath(comp));
     if (compCode.empty())
-        throw std::runtime_error("Failed to read shader file: " + std::string(comp) + FILE_ERROR_HINT);
+        throw std::runtime_error("Failed to read shader file: " + std::string(comp));
     const char *compCodeStr = compCode.data();
 
     int success;
@@ -122,6 +122,12 @@ void Shader::use()
 unsigned int Shader::id() const
 {
     return m_id;
+}
+
+void Shader::bindUniformBlock(std::string_view name, int binding)
+{
+    int index = getUniformBlockIndex(name);
+    glUniformBlockBinding(m_id, index, binding);
 }
 
 void Shader::setBool(std::string_view name, bool value)
@@ -194,6 +200,20 @@ void Shader::setMat4(std::string_view name, const glm::mat4 &value)
 {
     int location = getUniformLocation(name);
     glUniformMatrix4fv(location, 1, GL_FALSE, &value[0][0]);
+}
+
+int Shader::getUniformBlockIndex(std::string_view name)
+{
+    unsigned int index = 0;
+    std::string nameStr(name);
+    auto iter = m_uniformBlockIndices.find(nameStr);
+    if (iter == m_uniformBlockIndices.end()) {
+        index = glGetUniformBlockIndex(m_id, name.data());
+        m_uniformBlockIndices[nameStr] = index;
+    } else {
+        index = iter->second;
+    }
+    return index;
 }
 
 int Shader::getUniformLocation(std::string_view name)

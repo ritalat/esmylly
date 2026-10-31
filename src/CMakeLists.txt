@@ -1,17 +1,20 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(SOURCES camera.cc
+            camera_orbit.cc
             gllelu.cc
             himmeli.cc
             model.cc
             os_info.cc
             path.cc
             shader.cc
+            shader_set.cc
             text_bitmap.cc
             texture.cc)
 
 set(HEADERS api_decl.hh
             camera.hh
+            camera_orbit.hh
             gllelu.hh
             gllelu_main.hh
             himmeli.hh
@@ -19,6 +22,7 @@ set(HEADERS api_decl.hh
             os_info.hh
             path.hh
             shader.hh
+            shader_set.hh
             shapes.hh
             text_bitmap.hh
             texture.hh)
@@ -29,7 +33,7 @@ list(APPEND HEADERS glad/include/glad/gles2.h
 
 add_library(single_header STATIC lib_impl.cc)
 set_target_properties(single_header PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(single_header stb tinyobjloader)
+target_link_libraries(single_header stb tinygltf)
 
 add_library(mylly SHARED ${SOURCES} ${HEADERS})
 

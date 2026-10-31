@@ -11,6 +11,7 @@ class MYLLY_API Texture
 {
 public:
     Texture(std::string_view file, bool flip = true);
+    Texture(int width, int height, int channels, const unsigned char *data);
     ~Texture();
     Texture(const Texture &) = delete;
     Texture &operator=(const Texture &) = delete;
@@ -20,6 +21,7 @@ public:
     void wrapping(int s = GL_REPEAT, int t = GL_REPEAT);
 
 private:
+    void genTexture(int width, int height, int channels, const unsigned char *data);
     unsigned int m_id;
 };
 
