@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.16)
 set(SOURCES camera.cc
             camera_orbit.cc
             gllelu.cc
+            gui.cc
+            gui_widget.cc
+            gui_widgets.cc
             himmeli.cc
             model.cc
             os_info.cc
@@ -15,8 +18,10 @@ set(SOURCES camera.cc
 set(HEADERS api_decl.hh
             camera.hh
             camera_orbit.hh
+            font8x8_builtin.hh
             gllelu.hh
             gllelu_main.hh
+            gui.hh
             himmeli.hh
             model.hh
             os_info.hh

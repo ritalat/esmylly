@@ -42,6 +42,7 @@ public:
     virtual SDL_AppResult iterate();
     void windowName(std::string_view name);
     void windowSize(int w, int h);
+    Size windowSize() const;
     Size fbSize() const;
     void updateWindowSize();
     void windowFullscreen(bool fullscreen);

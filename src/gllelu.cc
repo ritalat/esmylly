@@ -210,6 +210,11 @@ void GLlelu::windowSize(int w, int h)
     }
 }
 
+Size GLlelu::windowSize() const
+{
+    return m_windowSize;
+}
+
 Size GLlelu::fbSize() const
 {
     return m_fbSize;

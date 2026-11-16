@@ -1,0 +1,341 @@
+#pragma once
+
+#include "api_decl.hh"
+#include "gllelu.hh"
+#include "shader.hh"
+#include "text_bitmap.hh"
+
+#include "glm/glm.hpp"
+#include "SDL3/SDL.h"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+class Gui;
+
+struct Rect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+
+    bool contains(int px, int py) const
+    {
+        return px >= x && py >= y && px < x + w && py < y + h;
+    }
+};
+
+// Mouse position is relative to the receiving widget's top-left corner
+struct MouseEvent
+{
+    int x;
+    int y;
+    int button;
+};
+
+struct KeyEvent
+{
+    SDL_Scancode scancode;
+    SDL_Keycode key;
+    SDL_Keymod mod;
+};
+
+struct GuiStyle
+{
+    glm::vec3 text = glm::vec3(0.92f, 0.92f, 0.92f);
+    glm::vec3 textDisabled = glm::vec3(0.5f, 0.5f, 0.5f);
+    glm::vec4 button = glm::vec4(0.24f, 0.26f, 0.31f, 1.0f);
+    glm::vec4 buttonHover = glm::vec4(0.32f, 0.35f, 0.42f, 1.0f);
+    glm::vec4 buttonPressed = glm::vec4(0.17f, 0.40f, 0.68f, 1.0f);
+    glm::vec4 buttonDisabled = glm::vec4(0.18f, 0.18f, 0.20f, 1.0f);
+    glm::vec4 focus = glm::vec4(0.35f, 0.65f, 1.0f, 1.0f);
+    glm::vec4 panel = glm::vec4(0.07f, 0.08f, 0.10f, 0.80f);
+    glm::vec4 panelBorder = glm::vec4(0.34f, 0.36f, 0.42f, 1.0f);
+    glm::vec4 checkBox = glm::vec4(0.14f, 0.15f, 0.18f, 1.0f);
+    glm::vec4 checkMark = glm::vec4(0.35f, 0.65f, 1.0f, 1.0f);
+    // Integer so glyphs stay pixel-exact
+    int textScale = 2;
+    int padding = 6;
+    int spacing = 6;
+    int border = 1;
+};
+
+// Flat-colored rectangles and cached text, drawn as a 2D overlay between begin() and end()
+class MYLLY_API GuiPainter
+{
+public:
+    GuiPainter(int w, int h);
+    ~GuiPainter();
+    GuiPainter(const GuiPainter &) = delete;
+    GuiPainter &operator=(const GuiPainter &) = delete;
+    void setViewport(int w, int h);
+    // Saves blend/depth/cull state and sets up overlay drawing; end() restores it
+    void begin();
+    void end();
+    // Fills r and draws a border borderWidth pixels wide along the inside of its edges, composited over the
+    // fill, all in a single draw call. Transparent colors leave their pixels untouched.
+    void drawRect(Rect r, const glm::vec4 &fill, const glm::vec4 &border = glm::vec4(0.0f), int borderWidth = 0);
+    void fillRect(Rect r, const glm::vec4 &color);
+    void strokeRect(Rect r, const glm::vec4 &color, int thickness = 1);
+    void text(const TextBuffer &text, int x, int y, const glm::vec3 &color, int scale);
+
+private:
+    TextRendererLatin1 m_text;
+    Shader m_rectShader;
+    unsigned int m_rectVAO;
+    unsigned int m_rectVBO;
+    glm::mat4 m_projection;
+    bool m_savedBlend;
+    bool m_savedDepthTest;
+    bool m_savedCullFace;
+};
+
+class MYLLY_API Widget
+{
+public:
+    Widget();
+    virtual ~Widget();
+    Widget(const Widget &) = delete;
+    Widget &operator=(const Widget &) = delete;
+
+    // Creates a child owned by this widget and returns a non-owning pointer to it
+    template<typename T, typename... Args>
+    T *add(Args &&...args)
+    {
+        auto child = std::make_unique<T>(std::forward<Args>(args)...);
+        T *ptr = child.get();
+        adopt(std::move(child));
+        return ptr;
+    }
+    // Detaches and destroys a child. During Gui::event() the destruction is deferred until event dispatch
+    // finishes, so a widget's callback may remove the widget itself.
+    void remove(Widget *child);
+    Widget *parent() const;
+    const std::vector<std::unique_ptr<Widget>> &children() const;
+    // The Gui this widget is attached to, or nullptr if it isn't in a Gui's tree
+    Gui *gui() const;
+
+    // Geometry is relative to the parent. A widget placed with setPosition() only, inside a plain Widget
+    // container, is sized to its sizeHint() on every layout; setGeometry()/setSize() fix the size.
+    // Box layouts ignore both and place their children themselves.
+    void setGeometry(Rect r);
+    void setPosition(int x, int y);
+    void setSize(int w, int h);
+    Rect geometry() const;
+    Rect screenRect() const;
+
+    void setVisible(bool visible);
+    bool visible() const;
+    void setEnabled(bool enabled);
+    // False if this widget or any ancestor is disabled
+    bool enabled() const;
+
+    bool hovered() const;
+    bool pressed() const;
+    bool focused() const;
+
+    virtual Size sizeHint() const;
+    // Positions children; called by the Gui when the layout is dirty, after this widget's own geometry is set
+    virtual void layout();
+    virtual void draw(GuiPainter &painter);
+    // Requests a relayout before the next draw, e.g. after text changes size
+    void markLayoutDirty();
+
+    // Deepest visible widget containing (x, y) in this widget's coordinates; this if no child matches,
+    // nullptr if the point is outside this widget
+    Widget *childAt(int x, int y);
+
+protected:
+    // Input hooks; return true to accept the event. Unaccepted mouse presses bubble to the parent, and the
+    // widget accepting a press receives the following moves and the release (an implicit grab).
+    virtual bool mousePress(const MouseEvent &event);
+    virtual bool mouseRelease(const MouseEvent &event);
+    virtual bool mouseMove(const MouseEvent &event);
+    virtual bool keyPress(const KeyEvent &event);
+    virtual void hoverChanged(bool hovered);
+    virtual bool focusable() const;
+
+    void drawChildren(GuiPainter &painter);
+    const GuiStyle &style() const;
+    // Sets a child's geometry without fixing its size, for layouts
+    static void place(Widget *child, Rect r);
+
+private:
+    friend class Gui;
+    void adopt(std::unique_ptr<Widget> child);
+    bool shown() const;
+
+    Widget *m_parent;
+    Gui *m_gui;
+    Rect m_geometry;
+    bool m_fixedSize;
+    bool m_visible;
+    bool m_enabled;
+    std::vector<std::unique_ptr<Widget>> m_children;
+};
+
+class MYLLY_API Gui
+{
+public:
+    explicit Gui(GLlelu *app);
+    ~Gui();
+    Gui(const Gui &) = delete;
+    Gui &operator=(const Gui &) = delete;
+
+    // Covers the whole framebuffer; add top-level widgets to it and place them with setPosition()
+    Widget &root();
+    // Returns true if the GUI consumed the event and the application shouldn't act on it too. Window
+    // resize events are never consumed.
+    bool event(const SDL_Event *event);
+    void draw();
+
+    // Call root().markLayoutDirty() after changing metrics
+    GuiStyle style;
+
+    Widget *hoveredWidget() const;
+    Widget *pressedWidget() const;
+    Widget *focusWidget() const;
+    void setFocus(Widget *widget);
+
+private:
+    friend class Widget;
+    void ensureLayout();
+    void updateSize();
+    void forgetTree(Widget *widget);
+    void setHovered(Widget *widget);
+    void updateHover(int x, int y, bool buttonsHeld);
+    void focusNext(bool reverse);
+    void toFramebuffer(float wx, float wy, int &x, int &y) const;
+
+    GLlelu *m_app;
+    GuiPainter m_painter;
+    std::unique_ptr<Widget> m_root;
+    Widget *m_hovered;
+    Widget *m_pressed;
+    Widget *m_focused;
+    int m_pressedButton;
+    bool m_layoutDirty;
+    bool m_dispatching;
+    std::vector<std::unique_ptr<Widget>> m_janitor;
+};
+
+class MYLLY_API Label: public Widget
+{
+public:
+    explicit Label(std::string_view text = {});
+    void setText(std::string_view text);
+    const std::string &text() const;
+    // Overrides the style's text color
+    void setColor(glm::vec3 color);
+    Size sizeHint() const override;
+    void draw(GuiPainter &painter) override;
+
+private:
+    TextBuffer m_text;
+    std::optional<glm::vec3> m_color;
+};
+
+class MYLLY_API Button: public Widget
+{
+public:
+    explicit Button(std::string_view text = {});
+    void setText(std::string_view text);
+    const std::string &text() const;
+    Size sizeHint() const override;
+    void draw(GuiPainter &painter) override;
+
+    // Left click released inside the button, or Space/Enter while focused
+    std::function<void()> onClicked;
+
+protected:
+    bool mousePress(const MouseEvent &event) override;
+    bool mouseRelease(const MouseEvent &event) override;
+    bool keyPress(const KeyEvent &event) override;
+    bool focusable() const override;
+
+private:
+    TextBuffer m_text;
+};
+
+class MYLLY_API CheckBox: public Widget
+{
+public:
+    explicit CheckBox(std::string_view text = {}, bool checked = false);
+    void setText(std::string_view text);
+    const std::string &text() const;
+    // Doesn't call onToggled
+    void setChecked(bool checked);
+    bool checked() const;
+    Size sizeHint() const override;
+    void draw(GuiPainter &painter) override;
+
+    // Called with the new state when the user toggles the box
+    std::function<void(bool)> onToggled;
+
+protected:
+    bool mousePress(const MouseEvent &event) override;
+    bool mouseRelease(const MouseEvent &event) override;
+    bool keyPress(const KeyEvent &event) override;
+    bool focusable() const override;
+
+private:
+    void toggle();
+    int boxSize() const;
+
+    TextBuffer m_text;
+    bool m_checked;
+};
+
+// Stacks visible children along one axis at their size hints, stretching them to fill the other axis
+class MYLLY_API BoxLayout: public Widget
+{
+public:
+    enum class Direction
+    {
+        Horizontal,
+        Vertical
+    };
+
+    explicit BoxLayout(Direction direction);
+    // Negative values use the defaults: style spacing, and no padding (style padding for Panel)
+    void setSpacing(int spacing);
+    void setPadding(int padding);
+    int spacing() const;
+    int padding() const;
+    Size sizeHint() const override;
+    void layout() override;
+
+protected:
+    bool m_padFromStyle;
+
+private:
+    Direction m_direction;
+    int m_spacing;
+    int m_padding;
+};
+
+class MYLLY_API VBox: public BoxLayout
+{
+public:
+    VBox(): BoxLayout(Direction::Vertical) {}
+};
+
+class MYLLY_API HBox: public BoxLayout
+{
+public:
+    HBox(): BoxLayout(Direction::Horizontal) {}
+};
+
+// A box layout with a background and border, padded by the style's padding by default
+class MYLLY_API Panel: public BoxLayout
+{
+public:
+    explicit Panel(Direction direction = Direction::Vertical);
+    void draw(GuiPainter &painter) override;
+};
