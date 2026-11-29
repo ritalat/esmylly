@@ -8,6 +8,7 @@
 Widget::Widget():
     m_parent(nullptr),
     m_gui(nullptr),
+    m_placement(Placement::Position),
     m_fixedSize(false),
     m_visible(true),
     m_enabled(true)
@@ -48,6 +49,12 @@ void Widget::remove(Widget *child)
             return;
         }
     }
+}
+
+void Widget::clear()
+{
+    while (!m_children.empty())
+        remove(m_children.back().get());
 }
 
 Widget *Widget::parent() const
@@ -93,6 +100,17 @@ void Widget::setSize(int w, int h)
 Rect Widget::geometry() const
 {
     return m_geometry;
+}
+
+void Widget::setPlacement(Placement placement)
+{
+    m_placement = placement;
+    markLayoutDirty();
+}
+
+Placement Widget::placement() const
+{
+    return m_placement;
 }
 
 Rect Widget::screenRect() const
@@ -180,10 +198,19 @@ void Widget::layout()
     for (const auto &c : m_children) {
         if (!c->m_visible)
             continue;
-        if (!c->m_fixedSize) {
-            Size s = c->sizeHint();
-            c->m_geometry.w = s.width;
-            c->m_geometry.h = s.height;
+
+        Size s = c->m_fixedSize ? Size{ c->m_geometry.w, c->m_geometry.h } : c->sizeHint();
+        switch (c->m_placement) {
+            case Placement::Position:
+                c->m_geometry.w = s.width;
+                c->m_geometry.h = s.height;
+                break;
+            case Placement::Center:
+                c->m_geometry = { (m_geometry.w - s.width) / 2, (m_geometry.h - s.height) / 2, s.width, s.height };
+                break;
+            case Placement::Fill:
+                c->m_geometry = { 0, 0, m_geometry.w, m_geometry.h };
+                break;
         }
         c->layout();
     }
@@ -196,8 +223,10 @@ void Widget::draw(GuiPainter &painter)
 
 void Widget::drawChildren(GuiPainter &painter)
 {
+    // Skip children that are entirely clipped away, e.g. scrolled out of a ScrollArea
+    Rect clip = painter.clipRect();
     for (const auto &c : m_children) {
-        if (c->m_visible)
+        if (c->m_visible && c->screenRect().intersects(clip))
             c->draw(painter);
     }
 }
@@ -232,6 +261,11 @@ bool Widget::mouseRelease(const MouseEvent &)
 }
 
 bool Widget::mouseMove(const MouseEvent &)
+{
+    return false;
+}
+
+bool Widget::mouseWheel(const WheelEvent &)
 {
     return false;
 }

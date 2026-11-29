@@ -28,7 +28,8 @@ void CameraOrbit::event(SDL_Event *event)
             break;
 
         case SDL_EVENT_MOUSE_WHEEL:
-            data.radius -= float(event->wheel.y) * data.zoomSpeed;
+            // Proportional, so zooming feels the same for tiny and huge models
+            data.radius *= std::pow(1.0f - data.zoomStep, event->wheel.y);
             if (data.radius < data.minRadius)
                 data.radius = data.minRadius;
             if (data.radius > data.maxRadius)
@@ -60,7 +61,25 @@ void CameraOrbit::iterate()
     m_view = glm::lookAt(data.position, data.target, data.worldUp);
     m_projection = glm::perspective(glm::radians(data.fov),
                                     static_cast<float>(m_parent->fbSize().width) / static_cast<float>(m_parent->fbSize().height),
-                                    0.1f, 100.0f);
+                                    data.nearPlane, data.farPlane);
+}
+
+void CameraOrbit::frame(const glm::vec3 &center, float radius)
+{
+    if (!(radius > 0.0f) || !std::isfinite(radius))
+        radius = 1.0f;
+
+    const CameraData defaults;
+    float distance = radius / std::sin(glm::radians(data.fov) * 0.5f) * 1.1f;
+
+    data.target = center;
+    data.yaw = defaults.yaw;
+    data.pitch = defaults.pitch;
+    data.radius = distance;
+    data.minRadius = distance * 0.02f;
+    data.maxRadius = distance * 20.0f;
+    data.nearPlane = distance * 0.01f;
+    data.farPlane = (data.maxRadius + radius) * 1.5f;
 }
 
 const glm::mat4 &CameraOrbit::view() const

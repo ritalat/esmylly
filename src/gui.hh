@@ -8,6 +8,7 @@
 #include "glm/glm.hpp"
 #include "SDL3/SDL.h"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -17,6 +18,8 @@
 #include <vector>
 
 class Gui;
+class Overlay;
+class ScrollArea;
 
 struct Rect
 {
@@ -29,6 +32,25 @@ struct Rect
     {
         return px >= x && py >= y && px < x + w && py < y + h;
     }
+
+    bool empty() const
+    {
+        return w <= 0 || h <= 0;
+    }
+
+    Rect intersected(const Rect &o) const
+    {
+        int x0 = std::max(x, o.x);
+        int y0 = std::max(y, o.y);
+        int x1 = std::min(x + w, o.x + o.w);
+        int y1 = std::min(y + h, o.y + o.h);
+        return { x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0) };
+    }
+
+    bool intersects(const Rect &o) const
+    {
+        return !intersected(o).empty();
+    }
 };
 
 // Mouse position is relative to the receiving widget's top-left corner
@@ -37,6 +59,15 @@ struct MouseEvent
     int x;
     int y;
     int button;
+};
+
+// Wheel deltas as SDL reports them (positive dy scrolls up/away), with flipped wheels already normalized
+struct WheelEvent
+{
+    int x;
+    int y;
+    float dx;
+    float dy;
 };
 
 struct KeyEvent
@@ -59,11 +90,19 @@ struct GuiStyle
     glm::vec4 panelBorder = glm::vec4(0.34f, 0.36f, 0.42f, 1.0f);
     glm::vec4 checkBox = glm::vec4(0.14f, 0.15f, 0.18f, 1.0f);
     glm::vec4 checkMark = glm::vec4(0.35f, 0.65f, 1.0f, 1.0f);
+    // Dims everything behind a modal Overlay
+    glm::vec4 overlay = glm::vec4(0.0f, 0.0f, 0.0f, 0.45f);
+    glm::vec4 scrollTrack = glm::vec4(0.12f, 0.13f, 0.16f, 1.0f);
+    glm::vec4 scrollThumb = glm::vec4(0.34f, 0.36f, 0.42f, 1.0f);
+    glm::vec4 scrollThumbHover = glm::vec4(0.46f, 0.49f, 0.57f, 1.0f);
     // Integer so glyphs stay pixel-exact
     int textScale = 2;
     int padding = 6;
     int spacing = 6;
     int border = 1;
+    int scrollbarWidth = 10;
+    // Text lines scrolled per mouse wheel notch
+    int scrollLines = 3;
 };
 
 // Flat-colored rectangles and cached text, drawn as a 2D overlay between begin() and end()
@@ -75,9 +114,14 @@ public:
     GuiPainter(const GuiPainter &) = delete;
     GuiPainter &operator=(const GuiPainter &) = delete;
     void setViewport(int w, int h);
-    // Saves blend/depth/cull state and sets up overlay drawing; end() restores it
+    // Saves blend/depth/cull/scissor state and sets up overlay drawing; end() restores it
     void begin();
     void end();
+    // Restricts drawing to r intersected with the current clip, until the matching popClip()
+    void pushClip(Rect r);
+    void popClip();
+    // The current clip, or the whole viewport when nothing is clipped
+    Rect clipRect() const;
     // Fills r and draws a border borderWidth pixels wide along the inside of its edges, composited over the
     // fill, all in a single draw call. Transparent colors leave their pixels untouched.
     void drawRect(Rect r, const glm::vec4 &fill, const glm::vec4 &border = glm::vec4(0.0f), int borderWidth = 0);
@@ -90,10 +134,28 @@ private:
     Shader m_rectShader;
     unsigned int m_rectVAO;
     unsigned int m_rectVBO;
+    void applyClip();
+
     glm::mat4 m_projection;
+    int m_viewportWidth;
+    int m_viewportHeight;
+    std::vector<Rect> m_clipStack;
     bool m_savedBlend;
     bool m_savedDepthTest;
     bool m_savedCullFace;
+    bool m_savedScissorTest;
+    int m_savedScissorBox[4];
+};
+
+// How a plain Widget container positions a child (box layouts ignore this and place children themselves)
+enum class Placement
+{
+    // At the child's setPosition() position, sized to its hint unless the size was fixed
+    Position,
+    // Centered in the parent, sized to its hint unless the size was fixed
+    Center,
+    // Covering the whole parent
+    Fill
 };
 
 class MYLLY_API Widget
@@ -116,6 +178,8 @@ public:
     // Detaches and destroys a child. During Gui::event() the destruction is deferred until event dispatch
     // finishes, so a widget's callback may remove the widget itself.
     void remove(Widget *child);
+    // Removes all children, with the same deferred destruction as remove()
+    void clear();
     Widget *parent() const;
     const std::vector<std::unique_ptr<Widget>> &children() const;
     // The Gui this widget is attached to, or nullptr if it isn't in a Gui's tree
@@ -129,6 +193,8 @@ public:
     void setSize(int w, int h);
     Rect geometry() const;
     Rect screenRect() const;
+    void setPlacement(Placement placement);
+    Placement placement() const;
 
     void setVisible(bool visible);
     bool visible() const;
@@ -157,6 +223,9 @@ protected:
     virtual bool mousePress(const MouseEvent &event);
     virtual bool mouseRelease(const MouseEvent &event);
     virtual bool mouseMove(const MouseEvent &event);
+    // Delivered to the widget under the cursor and bubbled to its parents until accepted
+    virtual bool mouseWheel(const WheelEvent &event);
+    // Delivered to the focused widget (or the topmost Overlay, see Gui) and bubbled until accepted
     virtual bool keyPress(const KeyEvent &event);
     virtual void hoverChanged(bool hovered);
     virtual bool focusable() const;
@@ -174,6 +243,7 @@ private:
     Widget *m_parent;
     Gui *m_gui;
     Rect m_geometry;
+    Placement m_placement;
     bool m_fixedSize;
     bool m_visible;
     bool m_enabled;
@@ -191,7 +261,10 @@ public:
     // Covers the whole framebuffer; add top-level widgets to it and place them with setPosition()
     Widget &root();
     // Returns true if the GUI consumed the event and the application shouldn't act on it too. Window
-    // resize events are never consumed.
+    // resize events are never consumed. Key presses go to the focused widget and bubble up to its parents;
+    // while an Overlay is shown, keys that would otherwise go nowhere or to a widget behind it go to the
+    // overlay instead. The key release of a consumed key press is consumed too. Mouse presses clear the
+    // keyboard focus; only Tab moves it onto a widget.
     bool event(const SDL_Event *event);
     void draw();
 
@@ -211,6 +284,8 @@ private:
     void setHovered(Widget *widget);
     void updateHover(int x, int y, bool buttonsHeld);
     void focusNext(bool reverse);
+    void scrollIntoView(Widget *widget);
+    Overlay *topOverlay() const;
     void toFramebuffer(float wx, float wy, int &x, int &y) const;
 
     GLlelu *m_app;
@@ -223,6 +298,7 @@ private:
     bool m_layoutDirty;
     bool m_dispatching;
     std::vector<std::unique_ptr<Widget>> m_janitor;
+    std::vector<bool> m_consumedKeys;
 };
 
 class MYLLY_API Label: public Widget
@@ -244,9 +320,18 @@ private:
 class MYLLY_API Button: public Widget
 {
 public:
+    enum class Alignment
+    {
+        Left,
+        Center
+    };
+
     explicit Button(std::string_view text = {});
     void setText(std::string_view text);
     const std::string &text() const;
+    // A flat button only draws a background while hovered or pressed, e.g. for list entries
+    void setFlat(bool flat);
+    void setTextAlignment(Alignment alignment);
     Size sizeHint() const override;
     void draw(GuiPainter &painter) override;
 
@@ -261,6 +346,8 @@ protected:
 
 private:
     TextBuffer m_text;
+    bool m_flat;
+    Alignment m_alignment;
 };
 
 class MYLLY_API CheckBox: public Widget
@@ -338,4 +425,78 @@ class MYLLY_API Panel: public BoxLayout
 public:
     explicit Panel(Direction direction = Direction::Vertical);
     void draw(GuiPainter &painter) override;
+};
+
+// Shows part of a single content widget, scrolled vertically with the mouse wheel, a draggable scrollbar, or
+// PageUp/PageDown/Home/End while a widget inside it has focus. Content outside the viewport is clipped and
+// skipped when drawing.
+class MYLLY_API ScrollArea: public Widget
+{
+public:
+    ScrollArea();
+
+    // Replaces the content with a new widget owned by the scroll area, and scrolls back to the top
+    template<typename T, typename... Args>
+    T *setContent(Args &&...args)
+    {
+        clear();
+        m_scroll = 0;
+        return add<T>(std::forward<Args>(args)...);
+    }
+    Widget *content() const;
+
+    // The size this widget asks its layout for; a zero dimension falls back to the content's size
+    void setPreferredSize(Size size);
+    // Applied (and clamped to the content) on the next layout
+    void setScrollOffset(int offset);
+    int scrollOffset() const;
+    int maxScrollOffset() const;
+    // Scrolls just enough to show a descendant; needs an up to date layout
+    void ensureVisible(Widget *descendant);
+
+    Size sizeHint() const override;
+    void layout() override;
+    void draw(GuiPainter &painter) override;
+
+protected:
+    bool mousePress(const MouseEvent &event) override;
+    bool mouseRelease(const MouseEvent &event) override;
+    bool mouseMove(const MouseEvent &event) override;
+    bool mouseWheel(const WheelEvent &event) override;
+    bool keyPress(const KeyEvent &event) override;
+
+private:
+    bool overflowing() const;
+    Rect thumbRect() const;
+
+    Size m_preferred;
+    int m_scroll;
+    int m_contentHeight;
+    float m_wheelRemainder;
+    bool m_dragging;
+    int m_dragOffset;
+};
+
+// A full-parent layer for modal dialogs: dims what's behind it, swallows all mouse input that its children
+// don't take, and calls onDismiss on Escape or a click (press and release) outside its children. Add it to
+// the Gui's root last so it's on top, put the dialog in it with Placement::Center, and toggle it with
+// setVisible().
+class MYLLY_API Overlay: public Widget
+{
+public:
+    Overlay();
+    void draw(GuiPainter &painter) override;
+
+    std::function<void()> onDismiss;
+
+protected:
+    bool mousePress(const MouseEvent &event) override;
+    bool mouseRelease(const MouseEvent &event) override;
+    bool mouseWheel(const WheelEvent &event) override;
+    bool keyPress(const KeyEvent &event) override;
+
+private:
+    bool insideChild(int x, int y) const;
+
+    bool m_pressOutside;
 };

@@ -21,9 +21,13 @@ GuiPainter::GuiPainter(int w, int h):
     m_rectShader("ui_rect.vert", "ui_rect.frag"),
     m_rectVAO(0),
     m_rectVBO(0),
+    m_viewportWidth(w),
+    m_viewportHeight(h),
     m_savedBlend(false),
     m_savedDepthTest(false),
-    m_savedCullFace(false)
+    m_savedCullFace(false),
+    m_savedScissorTest(false),
+    m_savedScissorBox{ 0, 0, 0, 0 }
 {
     const float unitQuad[] = {
         0.0f, 0.0f,
@@ -57,6 +61,8 @@ GuiPainter::~GuiPainter()
 
 void GuiPainter::setViewport(int w, int h)
 {
+    m_viewportWidth = w;
+    m_viewportHeight = h;
     m_projection = glm::ortho(0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f);
     m_text.setWindowSize(w, h);
 }
@@ -66,12 +72,16 @@ void GuiPainter::begin()
     m_savedBlend = glIsEnabled(GL_BLEND);
     m_savedDepthTest = glIsEnabled(GL_DEPTH_TEST);
     m_savedCullFace = glIsEnabled(GL_CULL_FACE);
+    m_savedScissorTest = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_SCISSOR_BOX, m_savedScissorBox);
 
     glEnable(GL_BLEND);
     // "Over" for alpha too, so overlays keep an opaque framebuffer opaque (matters for the WebGL canvas)
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
+    m_clipStack.clear();
+    applyClip();
 
     // Uniforms persist per program, so the projection only needs uploading once per pass
     m_rectShader.use();
@@ -90,6 +100,42 @@ void GuiPainter::end()
     restore(GL_BLEND, m_savedBlend);
     restore(GL_DEPTH_TEST, m_savedDepthTest);
     restore(GL_CULL_FACE, m_savedCullFace);
+    restore(GL_SCISSOR_TEST, m_savedScissorTest);
+    glScissor(m_savedScissorBox[0], m_savedScissorBox[1], m_savedScissorBox[2], m_savedScissorBox[3]);
+    m_clipStack.clear();
+}
+
+void GuiPainter::pushClip(Rect r)
+{
+    m_clipStack.push_back(m_clipStack.empty() ? r : m_clipStack.back().intersected(r));
+    applyClip();
+}
+
+void GuiPainter::popClip()
+{
+    if (!m_clipStack.empty())
+        m_clipStack.pop_back();
+    applyClip();
+}
+
+Rect GuiPainter::clipRect() const
+{
+    if (m_clipStack.empty())
+        return { 0, 0, m_viewportWidth, m_viewportHeight };
+    return m_clipStack.back();
+}
+
+void GuiPainter::applyClip()
+{
+    if (m_clipStack.empty()) {
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+
+    // GL's scissor box has its origin at the bottom left
+    const Rect &c = m_clipStack.back();
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(c.x, m_viewportHeight - (c.y + c.h), std::max(0, c.w), std::max(0, c.h));
 }
 
 void GuiPainter::drawRect(Rect r, const glm::vec4 &fill, const glm::vec4 &border, int borderWidth)
@@ -139,7 +185,8 @@ Gui::Gui(GLlelu *app):
     m_focused(nullptr),
     m_pressedButton(0),
     m_layoutDirty(true),
-    m_dispatching(false)
+    m_dispatching(false),
+    m_consumedKeys(static_cast<size_t>(SDL_SCANCODE_COUNT), false)
 {
     m_root->m_gui = this;
     updateSize();
@@ -174,6 +221,42 @@ Widget *Gui::focusWidget() const
 void Gui::setFocus(Widget *widget)
 {
     m_focused = widget;
+    scrollIntoView(widget);
+}
+
+static bool isInSubtree(const Widget *widget, const Widget *ancestor)
+{
+    for (const Widget *w = widget; w; w = w->parent()) {
+        if (w == ancestor)
+            return true;
+    }
+    return false;
+}
+
+Overlay *Gui::topOverlay() const
+{
+    const auto &top = m_root->m_children;
+    for (auto it = top.rbegin(); it != top.rend(); ++it) {
+        if (!(*it)->m_visible)
+            continue;
+        if (auto *overlay = dynamic_cast<Overlay *>(it->get()))
+            return overlay;
+    }
+    return nullptr;
+}
+
+void Gui::scrollIntoView(Widget *widget)
+{
+    if (!widget)
+        return;
+
+    ensureLayout();
+    for (Widget *p = widget->m_parent; p; p = p->m_parent) {
+        if (auto *area = dynamic_cast<ScrollArea *>(p)) {
+            area->ensureVisible(widget);
+            ensureLayout();
+        }
+    }
 }
 
 void Gui::updateSize()
@@ -252,8 +335,10 @@ void Gui::toFramebuffer(float wx, float wy, int &x, int &y) const
 
 void Gui::focusNext(bool reverse)
 {
+    // A shown Overlay is modal: focus only cycles through its subtree
+    Overlay *modal = topOverlay();
     std::vector<Widget *> order;
-    std::vector<Widget *> stack = { m_root.get() };
+    std::vector<Widget *> stack = { modal ? static_cast<Widget *>(modal) : m_root.get() };
     while (!stack.empty()) {
         Widget *w = stack.back();
         stack.pop_back();
@@ -276,6 +361,7 @@ void Gui::focusNext(bool reverse)
     } else {
         m_focused = it + 1 == order.end() ? order.front() : *(it + 1);
     }
+    scrollIntoView(m_focused);
 }
 
 bool Gui::event(const SDL_Event *event)
@@ -294,8 +380,12 @@ bool Gui::event(const SDL_Event *event)
     switch (event->type) {
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-            if (event->window.windowID == m_app->windowId())
+            if (event->window.windowID == m_app->windowId()) {
+                // The app normally sees this event after the GUI, so refresh its sizes first rather than read
+                // stale ones (a display scale change only sends PIXEL_SIZE_CHANGED)
+                m_app->updateWindowSize();
                 updateSize();
+            }
             return false;
 
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -352,7 +442,9 @@ bool Gui::event(const SDL_Event *event)
                 accepted = nullptr;
             m_pressed = accepted;
             m_pressedButton = event->button.button;
-            m_focused = accepted && accepted->focusable() ? accepted : nullptr;
+            // Only Tab gives keyboard focus, so e.g. Space for an app's own controls doesn't also press the
+            // last clicked button
+            m_focused = nullptr;
             updateHover(x, y, true);
             return true;
         }
@@ -380,19 +472,60 @@ bool Gui::event(const SDL_Event *event)
             int x, y;
             toFramebuffer(event->wheel.mouse_x, event->wheel.mouse_y, x, y);
             Widget *hit = m_root->childAt(x, y);
-            return hit && hit != m_root.get();
+            if (!hit || hit == m_root.get())
+                return false;
+
+            float flip = event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+            for (Widget *w = hit; w && w != m_root.get(); w = w->m_parent) {
+                Rect r = w->screenRect();
+                if (w->enabled() && w->mouseWheel({ x - r.x, y - r.y, event->wheel.x * flip, event->wheel.y * flip }))
+                    break;
+            }
+
+            // Scrolling moves content under a stationary cursor
+            ensureLayout();
+            updateHover(x, y, SDL_GetMouseState(nullptr, nullptr) != 0);
+            return true;
         }
 
         case SDL_EVENT_KEY_DOWN: {
+            bool consumed = false;
             if (event->key.key == SDLK_TAB) {
                 bool hadFocusable = m_focused != nullptr;
                 focusNext((event->key.mod & SDL_KMOD_SHIFT) != 0);
-                return hadFocusable || m_focused != nullptr;
+                consumed = hadFocusable || m_focused != nullptr;
+            } else {
+                Widget *target = m_focused && m_focused->shown() && m_focused->enabled() ? m_focused : nullptr;
+                // A shown Overlay is modal: keys that would go nowhere or behind it go to it instead
+                Overlay *modal = topOverlay();
+                if (modal && !isInSubtree(target, modal))
+                    target = modal;
+
+                KeyEvent key = { event->key.scancode, event->key.key, event->key.mod };
+                for (Widget *w = target; w && w != m_root.get(); w = w->m_parent) {
+                    if (w->enabled() && w->keyPress(key)) {
+                        consumed = true;
+                        break;
+                    }
+                }
             }
-            if (event->key.key == SDLK_ESCAPE)
-                return false;
-            if (m_focused && m_focused->shown() && m_focused->enabled())
-                return m_focused->keyPress({ event->key.scancode, event->key.key, event->key.mod });
+
+            // A fresh press resets a flag left behind by a lost release; repeats keep it, so a key that closed
+            // a dialog stays swallowed while it's held
+            if (event->key.scancode < SDL_SCANCODE_COUNT) {
+                size_t sc = static_cast<size_t>(event->key.scancode);
+                m_consumedKeys[sc] = consumed || (event->key.repeat && m_consumedKeys[sc]);
+            }
+            return consumed;
+        }
+
+        case SDL_EVENT_KEY_UP: {
+            // Swallow the release of a consumed press, so the app doesn't act on half a keystroke
+            // (GLlelu quits on Escape release)
+            if (event->key.scancode < SDL_SCANCODE_COUNT && m_consumedKeys[static_cast<size_t>(event->key.scancode)]) {
+                m_consumedKeys[static_cast<size_t>(event->key.scancode)] = false;
+                return true;
+            }
             return false;
         }
 

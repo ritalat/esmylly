@@ -13,7 +13,9 @@ class MYLLY_API Camera
 public:
     Camera(GLlelu *parent);
     void event(SDL_Event *event);
-    void iterate();
+    // With handleInput false the matrices and frame timing still update, but keyboard and gamepad are
+    // ignored (e.g. while a dialog is open)
+    void iterate(bool handleInput = true);
     const glm::mat4 &view() const;
     const glm::mat4 &projection() const;
 
@@ -30,6 +32,8 @@ public:
         float yaw = -90.0f;
         float pitch = 0.0f;
         int deadzone = 2000;
+        float nearPlane = 0.1f;
+        float farPlane = 100.0f;
     };
     CameraData data;
 

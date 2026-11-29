@@ -398,6 +398,9 @@ unsigned int Himmeli::uboForMaterial(const tinygltf::Model &gltfModel, int mater
 
 void Himmeli::processMesh(const tinygltf::Model &gltfModel, int meshIndex)
 {
+    if (m_meshUploaded[static_cast<size_t>(meshIndex)])
+        return;
+    m_meshUploaded[static_cast<size_t>(meshIndex)] = true;
     DEBUG_LOG("  Processing mesh: %d\n", meshIndex);
 
     Mesh &mesh = m_meshes[static_cast<size_t>(meshIndex)];
@@ -451,6 +454,12 @@ void Himmeli::processMesh(const tinygltf::Model &gltfModel, int meshIndex)
         if (posAcc.type != TINYGLTF_TYPE_VEC3 || posAcc.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) {
             DEBUG_LOG("      glTF POSITION accessor must be a float VEC3\n");
             continue;
+        }
+        // glTF requires min/max on POSITION accessors; tolerate files that omit them
+        if (posAcc.minValues.size() == 3 && posAcc.maxValues.size() == 3) {
+            Bounds &mb = m_meshBounds[static_cast<size_t>(meshIndex)];
+            mb.expand(glm::vec3(posAcc.minValues[0], posAcc.minValues[1], posAcc.minValues[2]));
+            mb.expand(glm::vec3(posAcc.maxValues[0], posAcc.maxValues[1], posAcc.maxValues[2]));
         }
         primCaps |= CAP_A_POSITION;
 
@@ -623,6 +632,7 @@ std::unique_ptr<Node> Himmeli::buildNode(const tinygltf::Model &gltfModel, int n
 
 Himmeli::Himmeli(std::string_view file):
     Node(std::string(file), -1),
+    m_modelUBO(0),
     m_defaultTexture(nullptr)
 {
     DEBUG_LOG("Loading glTF file: %s\n", file.data());
@@ -654,32 +664,81 @@ Himmeli::Himmeli(std::string_view file):
         gltfModel.scenes[static_cast<size_t>(gltfModel.defaultScene >= 0 ? gltfModel.defaultScene : 0)];
 
     m_meshes.resize(gltfModel.meshes.size());
+    m_meshUploaded.assign(gltfModel.meshes.size(), false);
+    m_meshBounds.assign(gltfModel.meshes.size(), Bounds{});
 
     DEBUG_LOG("  Nodes: %lu\n", gltfModel.nodes.size());
     DEBUG_LOG("  Meshes: %lu\n", gltfModel.meshes.size());
     DEBUG_LOG("  Materials: %lu\n", gltfModel.materials.size());
 
-    for (int nodeIndex : scene.nodes)
-        addChild(buildNode(gltfModel, nodeIndex));
-
-    if (m_glVAOs.empty())
-        throw std::runtime_error("Failed to load glTF file: " + std::string(file));
-
     glGenBuffers(1, &m_modelUBO);
     glBindBuffer(GL_UNIFORM_BUFFER, m_modelUBO);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(ModelUBO), NULL, GL_DYNAMIC_DRAW);
-    glBindBufferBase(GL_UNIFORM_BUFFER, 2, m_modelUBO);
 
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
+
+    // GL objects are created while the node tree is built, and the destructor doesn't run if the
+    // constructor throws, so release them here before letting the error through
+    try {
+        for (int nodeIndex : scene.nodes)
+            addChild(buildNode(gltfModel, nodeIndex));
+    } catch (...) {
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        releaseGL();
+        throw;
+    }
+
+    if (m_glVAOs.empty())
+        throw std::runtime_error("Failed to load glTF file: " + std::string(file));
 }
 
 Himmeli::~Himmeli()
 {
+    releaseGL();
+}
+
+void Himmeli::releaseGL()
+{
     for (unsigned int vao : m_glVAOs)
         glDeleteVertexArrays(1, &vao);
+    m_glVAOs.clear();
 
     for (unsigned int buf : m_glBuffers)
         glDeleteBuffers(1, &buf);
+    m_glBuffers.clear();
+    m_bufferViewBuffers.clear();
+
+    if (m_modelUBO)
+        glDeleteBuffers(1, &m_modelUBO);
+}
+
+void Himmeli::accumulateBounds(const Node &node, const glm::mat4 &parentWorld, Bounds &bounds) const
+{
+    glm::mat4 world = parentWorld * node.localMatrix();
+
+    if (node.meshIndex() >= 0) {
+        const Bounds &mb = m_meshBounds[static_cast<size_t>(node.meshIndex())];
+        if (mb.valid) {
+            for (int corner = 0; corner < 8; ++corner) {
+                glm::vec3 p((corner & 1) ? mb.max.x : mb.min.x,
+                            (corner & 2) ? mb.max.y : mb.min.y,
+                            (corner & 4) ? mb.max.z : mb.min.z);
+                bounds.expand(glm::vec3(world * glm::vec4(p, 1.0f)));
+            }
+        }
+    }
+
+    for (const auto &child : node.children())
+        accumulateBounds(*child, world, bounds);
+}
+
+Bounds Himmeli::bounds() const
+{
+    Bounds result;
+    for (const auto &child : children())
+        accumulateBounds(*child, glm::mat4(1.0f), result);
+    return result;
 }
 
 void Himmeli::drawSubtree(ShaderSet &shaders, const Node &node, const glm::mat4 &parentWorld, GLRenderState &state) const
@@ -695,6 +754,8 @@ void Himmeli::drawSubtree(ShaderSet &shaders, const Node &node, const glm::mat4 
 
 void Himmeli::draw(ShaderSet &shaders)
 {
+    glBindBufferBase(GL_UNIFORM_BUFFER, 2, m_modelUBO);
+
     GLRenderState state {
         .boundVAO = 0,
         .modelUBO = m_modelUBO,

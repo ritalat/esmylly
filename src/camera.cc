@@ -42,7 +42,7 @@ void Camera::event(SDL_Event *event)
     }
 }
 
-void Camera::iterate()
+void Camera::iterate(bool handleInput)
 {
     uint64_t currentFrame = SDL_GetTicks();
     m_deltaTime = currentFrame - m_lastFrame;
@@ -62,38 +62,38 @@ void Camera::iterate()
     bool keyboardMovement = false;
     const bool *keystates = SDL_GetKeyboardState(NULL);
 
-    if (keystates[SDL_SCANCODE_LSHIFT]) {
+    if (handleInput && keystates[SDL_SCANCODE_LSHIFT]) {
         cameraSpeedScaled *= 2.0f;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_W]) {
+    if (handleInput && keystates[SDL_SCANCODE_W]) {
         data.position += cameraSpeedScaled * data.front;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_A]) {
+    if (handleInput && keystates[SDL_SCANCODE_A]) {
         data.position -= cameraSpeedScaled * data.right;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_S]) {
+    if (handleInput && keystates[SDL_SCANCODE_S]) {
         data.position -= cameraSpeedScaled * data.front;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_D]) {
+    if (handleInput && keystates[SDL_SCANCODE_D]) {
         data.position += cameraSpeedScaled * data.right;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_SPACE]) {
+    if (handleInput && keystates[SDL_SCANCODE_SPACE]) {
         data.position += cameraSpeedScaled * data.worldUp;
         keyboardMovement = true;
     }
-    if (keystates[SDL_SCANCODE_LCTRL]) {
+    if (handleInput && keystates[SDL_SCANCODE_LCTRL]) {
         data.position -= cameraSpeedScaled * data.worldUp;
         keyboardMovement = true;
     }
 
     SDL_Gamepad *gamepad = m_parent->gamepad();
 
-    if (gamepad && !keyboardMovement) {
+    if (handleInput && gamepad && !keyboardMovement) {
         if (SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_SOUTH)) {
             cameraSpeedScaled *= 2.0f;
         }
@@ -150,7 +150,7 @@ void Camera::iterate()
     m_view = glm::lookAt(data.position, data.position + data.front, data.up);
     m_projection = glm::perspective(glm::radians(data.fov),
                                     static_cast<float>(m_parent->fbSize().width) / static_cast<float>(m_parent->fbSize().height),
-                                    0.1f, 100.0f);
+                                    data.nearPlane, data.farPlane);
 }
 
 const glm::mat4 &Camera::view() const

@@ -5,6 +5,7 @@
 #include "SDL3/SDL.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -60,8 +61,20 @@ void Label::draw(GuiPainter &painter)
 // Button
 
 Button::Button(std::string_view text):
-    m_text(text)
+    m_text(text),
+    m_flat(false),
+    m_alignment(Alignment::Center)
 {
+}
+
+void Button::setFlat(bool flat)
+{
+    m_flat = flat;
+}
+
+void Button::setTextAlignment(Alignment alignment)
+{
+    m_alignment = alignment;
 }
 
 void Button::setText(std::string_view text)
@@ -89,9 +102,10 @@ void Button::draw(GuiPainter &painter)
     const GuiStyle &s = style();
     Rect r = screenRect();
 
-    glm::vec4 bg = s.button;
+    const glm::vec4 none(0.0f);
+    glm::vec4 bg = m_flat ? none : s.button;
     if (!enabled())
-        bg = s.buttonDisabled;
+        bg = m_flat ? none : s.buttonDisabled;
     else if (pressed() && hovered())
         bg = s.buttonPressed;
     else if (hovered() || pressed())
@@ -100,8 +114,8 @@ void Button::draw(GuiPainter &painter)
     painter.drawRect(r, bg, s.focus, focused() ? s.border : 0);
 
     Size t = scaled(m_text.size(), s.textScale);
-    painter.text(m_text, r.x + (r.w - t.width) / 2, r.y + (r.h - t.height) / 2,
-                 enabled() ? s.text : s.textDisabled, s.textScale);
+    int x = m_alignment == Alignment::Left ? r.x + s.padding : r.x + (r.w - t.width) / 2;
+    painter.text(m_text, x, r.y + (r.h - t.height) / 2, enabled() ? s.text : s.textDisabled, s.textScale);
 }
 
 bool Button::mousePress(const MouseEvent &event)
@@ -327,4 +341,253 @@ void Panel::draw(GuiPainter &painter)
     Rect r = screenRect();
     painter.drawRect(r, s.panel, s.panelBorder, s.border);
     drawChildren(painter);
+}
+
+// ScrollArea
+
+ScrollArea::ScrollArea():
+    m_preferred({ 0, 0 }),
+    m_scroll(0),
+    m_contentHeight(0),
+    m_wheelRemainder(0.0f),
+    m_dragging(false),
+    m_dragOffset(0)
+{
+}
+
+Widget *ScrollArea::content() const
+{
+    return children().empty() ? nullptr : children().front().get();
+}
+
+void ScrollArea::setPreferredSize(Size size)
+{
+    m_preferred = size;
+    markLayoutDirty();
+}
+
+void ScrollArea::setScrollOffset(int offset)
+{
+    if (offset != m_scroll) {
+        m_scroll = offset;
+        markLayoutDirty();
+    }
+}
+
+int ScrollArea::scrollOffset() const
+{
+    return m_scroll;
+}
+
+int ScrollArea::maxScrollOffset() const
+{
+    return std::max(0, m_contentHeight - geometry().h);
+}
+
+bool ScrollArea::overflowing() const
+{
+    return m_contentHeight > geometry().h;
+}
+
+void ScrollArea::ensureVisible(Widget *descendant)
+{
+    Widget *c = content();
+    if (!c || !descendant)
+        return;
+
+    // Position within the content, independent of the current scroll offset
+    Rect d = descendant->screenRect();
+    int top = d.y - c->screenRect().y;
+    int bottom = top + d.h;
+    int viewH = geometry().h;
+
+    if (top < m_scroll)
+        setScrollOffset(top);
+    else if (bottom > m_scroll + viewH)
+        setScrollOffset(std::min(top, bottom - viewH));
+}
+
+Size ScrollArea::sizeHint() const
+{
+    Widget *c = content();
+    Size hint = c && c->visible() ? c->sizeHint() : Size{ 0, 0 };
+    return { m_preferred.width > 0 ? m_preferred.width : hint.width + style().scrollbarWidth,
+             m_preferred.height > 0 ? m_preferred.height : hint.height };
+}
+
+void ScrollArea::layout()
+{
+    Widget *c = content();
+    if (!c || !c->visible()) {
+        m_contentHeight = 0;
+        m_scroll = 0;
+        return;
+    }
+
+    Rect g = geometry();
+    m_contentHeight = c->sizeHint().height;
+    m_scroll = std::clamp(m_scroll, 0, maxScrollOffset());
+
+    int width = overflowing() ? std::max(0, g.w - style().scrollbarWidth) : g.w;
+    place(c, { 0, -m_scroll, width, m_contentHeight });
+    c->layout();
+}
+
+Rect ScrollArea::thumbRect() const
+{
+    Rect g = geometry();
+    int sbw = style().scrollbarWidth;
+    if (!overflowing() || g.h <= 0)
+        return { g.w - sbw, 0, sbw, g.h };
+
+    int thumbH = std::max(2 * sbw, static_cast<int>(static_cast<long long>(g.h) * g.h / m_contentHeight));
+    thumbH = std::min(thumbH, g.h);
+    int maxScroll = maxScrollOffset();
+    int thumbY = maxScroll > 0 ? static_cast<int>(static_cast<long long>(g.h - thumbH) * m_scroll / maxScroll) : 0;
+    return { g.w - sbw, thumbY, sbw, thumbH };
+}
+
+void ScrollArea::draw(GuiPainter &painter)
+{
+    Rect r = screenRect();
+    painter.pushClip(r);
+    drawChildren(painter);
+    painter.popClip();
+
+    if (overflowing()) {
+        const GuiStyle &s = style();
+        Rect thumb = thumbRect();
+        painter.fillRect({ r.x + thumb.x, r.y, thumb.w, r.h }, s.scrollTrack);
+        painter.fillRect({ r.x + thumb.x, r.y + thumb.y, thumb.w, thumb.h },
+                         m_dragging || hovered() ? s.scrollThumbHover : s.scrollThumb);
+    }
+}
+
+bool ScrollArea::mousePress(const MouseEvent &event)
+{
+    // Only the scrollbar takes presses; the rest of the viewport belongs to the content
+    Rect thumb = thumbRect();
+    if (event.button != SDL_BUTTON_LEFT || !overflowing() || event.x < thumb.x)
+        return false;
+
+    if (thumb.contains(event.x, event.y)) {
+        m_dragging = true;
+        m_dragOffset = event.y - thumb.y;
+    } else {
+        // Page towards the click
+        int page = geometry().h;
+        setScrollOffset(m_scroll + (event.y < thumb.y ? -page : page));
+    }
+    return true;
+}
+
+bool ScrollArea::mouseMove(const MouseEvent &event)
+{
+    if (!m_dragging)
+        return false;
+
+    Rect thumb = thumbRect();
+    int travel = geometry().h - thumb.h;
+    if (travel > 0) {
+        int thumbY = std::clamp(event.y - m_dragOffset, 0, travel);
+        setScrollOffset(static_cast<int>(static_cast<long long>(thumbY) * maxScrollOffset() / travel));
+    }
+    return true;
+}
+
+bool ScrollArea::mouseRelease(const MouseEvent &)
+{
+    m_dragging = false;
+    return true;
+}
+
+bool ScrollArea::mouseWheel(const WheelEvent &event)
+{
+    // Not accepting lets an enclosing scroll area take the wheel instead
+    if (!overflowing())
+        return false;
+
+    const GuiStyle &s = style();
+    m_wheelRemainder -= event.dy * static_cast<float>(s.scrollLines * FONT_SIZE * s.textScale);
+    float whole = std::trunc(m_wheelRemainder);
+    m_wheelRemainder -= whole;
+    setScrollOffset(std::clamp(m_scroll + static_cast<int>(whole), 0, maxScrollOffset()));
+    return true;
+}
+
+bool ScrollArea::keyPress(const KeyEvent &event)
+{
+    if (!overflowing())
+        return false;
+
+    int page = geometry().h;
+    switch (event.key) {
+        case SDLK_PAGEUP:
+            setScrollOffset(std::max(0, m_scroll - page));
+            return true;
+        case SDLK_PAGEDOWN:
+            setScrollOffset(std::min(maxScrollOffset(), m_scroll + page));
+            return true;
+        case SDLK_HOME:
+            setScrollOffset(0);
+            return true;
+        case SDLK_END:
+            setScrollOffset(maxScrollOffset());
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Overlay
+
+Overlay::Overlay():
+    m_pressOutside(false)
+{
+    setPlacement(Placement::Fill);
+}
+
+void Overlay::draw(GuiPainter &painter)
+{
+    painter.fillRect(screenRect(), style().overlay);
+    drawChildren(painter);
+}
+
+bool Overlay::insideChild(int x, int y) const
+{
+    for (const auto &c : children()) {
+        if (c->visible() && c->geometry().contains(x, y))
+            return true;
+    }
+    return false;
+}
+
+bool Overlay::mousePress(const MouseEvent &event)
+{
+    // Swallow every press that reaches the overlay, so nothing behind it reacts
+    m_pressOutside = !insideChild(event.x, event.y);
+    return true;
+}
+
+bool Overlay::mouseRelease(const MouseEvent &event)
+{
+    bool dismiss = m_pressOutside && !insideChild(event.x, event.y);
+    m_pressOutside = false;
+    if (dismiss && onDismiss)
+        onDismiss();
+    return true;
+}
+
+bool Overlay::mouseWheel(const WheelEvent &)
+{
+    return true;
+}
+
+bool Overlay::keyPress(const KeyEvent &event)
+{
+    if (event.key != SDLK_ESCAPE)
+        return false;
+    if (onDismiss)
+        onDismiss();
+    return true;
 }
