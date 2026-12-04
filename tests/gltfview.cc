@@ -7,7 +7,9 @@
 #include "model.hh"
 #include "path.hh"
 #include "shader_set.hh"
+#include "skybox.hh"
 #include "text_bitmap.hh"
+#include "texture.hh"
 
 #include "glad/gles2.h"
 #include "glm/glm.hpp"
@@ -15,6 +17,7 @@
 #include "SDL3/SDL.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -37,6 +40,18 @@ auto getModel = [](int argc, char *argv[]) -> std::string_view {
     }
     return defaultModel;
 };
+
+const char *hdriSkyImage = "derelict_airfield_02_1k.hdr";
+const std::array<std::string_view, 6> cubemapSkyImages {
+    "skybox_right.jpg",
+    "skybox_left.jpg",
+    "skybox_top.jpg",
+    "skybox_bottom.jpg",
+    "skybox_front.jpg",
+    "skybox_back.jpg"
+};
+
+const float reflectionStrength = 0.3f;
 
 // Light direction relative to the model, scaled by the model's size
 const glm::vec3 lightOffset(2.0f, 3.0f, 3.0f);
@@ -295,11 +310,18 @@ struct SceneUBO
     glm::vec4 viewPos;
 };
 
+struct EnvironmentUBO
+{
+    float strength;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
 class GltfViewES3: public GLlelu
 {
 public:
     GltfViewES3(int argc, char *argv[]);
-    virtual ~GltfViewES3();
     virtual SDL_AppResult event(SDL_Event *event);
     virtual SDL_AppResult iterate();
 
@@ -310,14 +332,25 @@ private:
     void frameCamera();
     void syncFreeCamera();
     void setFreeCamera(bool free);
+    void swapSkybox();
     bool browsing() const;
 
     CameraOrbit m_orbit;
     Camera m_freeCam;
     bool m_freeMode;
     ShaderSet m_shaders;
+    // With reflections of the skybox
+    ShaderSet m_envShaders;
     unsigned int m_cameraUBO;
     unsigned int m_sceneUBO;
+    unsigned int m_environmentUBO;
+    Skybox m_hdriSky;
+    // Loaded when first swapped to, as its large images take a while
+    std::unique_ptr<Skybox> m_cubemapSky;
+    // Whichever of the two is in use
+    Skybox *m_skybox;
+    bool m_showSkybox;
+    bool m_reflections;
     std::unique_ptr<Himmeli> m_model;
     std::string m_modelPath;
     glm::vec3 m_modelCenter;
@@ -341,6 +374,11 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
     m_freeMode(false),
     m_cameraUBO(0),
     m_sceneUBO(0),
+    m_environmentUBO(0),
+    m_hdriSky(hdriSkyImage),
+    m_skybox(&m_hdriSky),
+    m_showSkybox(true),
+    m_reflections(false),
     m_modelCenter(0.0f),
     m_modelRadius(1.0f),
     m_rotationAngle(0.0f),
@@ -358,6 +396,8 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
 
     m_shaders.add("lighting.vert", "lighting.frag");
     m_shaders.add("lighting_normal.vert", "lighting_normal.frag");
+    m_envShaders.add("lighting.vert", "lighting_env.frag");
+    m_envShaders.add("lighting_normal.vert", "lighting_normal_env.frag");
 
     glGenBuffers(1, &m_cameraUBO);
     glBindBuffer(GL_UNIFORM_BUFFER, m_cameraUBO);
@@ -369,6 +409,11 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
     glBufferData(GL_UNIFORM_BUFFER, sizeof(SceneUBO), NULL, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_sceneUBO);
 
+    glGenBuffers(1, &m_environmentUBO);
+    glBindBuffer(GL_UNIFORM_BUFFER, m_environmentUBO);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(EnvironmentUBO), NULL, GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 4, m_environmentUBO);
+
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
     Panel *panel = m_gui.root().add<Panel>();
@@ -379,6 +424,12 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
 
     CheckBox *rotate = panel->add<CheckBox>("Rotate", m_autoRotate);
     rotate->onToggled = [this](bool checked) { m_autoRotate = checked; };
+
+    CheckBox *skybox = panel->add<CheckBox>("Skybox", m_showSkybox);
+    skybox->onToggled = [this](bool checked) { m_showSkybox = checked; };
+
+    CheckBox *reflections = panel->add<CheckBox>("Reflections", m_reflections);
+    reflections->onToggled = [this](bool checked) { m_reflections = checked; };
 
     Button *reset = panel->add<Button>("Reset camera");
     reset->onClicked = [this]() { frameCamera(); };
@@ -395,10 +446,6 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
     std::string path(getModel(argc, argv));
     setModel(std::make_unique<Himmeli>(path), path);
     setFreeCamera(false);
-}
-
-GltfViewES3::~GltfViewES3()
-{
 }
 
 std::string GltfViewES3::loadModel(const std::string &path)
@@ -456,6 +503,17 @@ void GltfViewES3::setFreeCamera(bool free)
     m_cameraLabel->setText(free ? "Camera: Free" : "Camera: Orbit");
 }
 
+void GltfViewES3::swapSkybox()
+{
+    if (m_skybox == &m_hdriSky) {
+        if (!m_cubemapSky)
+            m_cubemapSky = std::make_unique<Skybox>(cubemapSkyImages);
+        m_skybox = m_cubemapSky.get();
+    } else {
+        m_skybox = &m_hdriSky;
+    }
+}
+
 bool GltfViewES3::browsing() const
 {
     return m_browser && m_browser->isOpen();
@@ -472,6 +530,8 @@ SDL_AppResult GltfViewES3::event(SDL_Event *event)
     if (!browsing()) {
         if (event->type == SDL_EVENT_KEY_UP && event->key.scancode == SDL_SCANCODE_C)
             setFreeCamera(!m_freeMode);
+        if (event->type == SDL_EVENT_KEY_UP && event->key.scancode == SDL_SCANCODE_V)
+            swapSkybox();
 
         if (m_freeMode)
             m_freeCam.event(event);
@@ -507,6 +567,16 @@ SDL_AppResult GltfViewES3::iterate()
     glBindBuffer(GL_UNIFORM_BUFFER, m_sceneUBO);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sceneData), &sceneData);
 
+    if (m_reflections) {
+        EnvironmentUBO envData {
+            .strength = reflectionStrength
+        };
+        glBindBuffer(GL_UNIFORM_BUFFER, m_environmentUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(envData), &envData);
+
+        m_skybox->activate(2);
+    }
+
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
     uint64_t now = SDL_GetTicks();
@@ -536,7 +606,11 @@ SDL_AppResult GltfViewES3::iterate()
     glClearColor(0.0f, 0.0f, 0.5f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    m_model->draw(m_shaders);
+    m_model->draw(m_reflections ? m_envShaders : m_shaders);
+
+    // Draw after the model, so the sky only shades the pixels the model left uncovered
+    if (m_showSkybox)
+        m_skybox->draw(view, projection);
 
     m_gui.draw();
 

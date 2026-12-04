@@ -5,9 +5,12 @@
 #include "glad/gles2.h"
 #include "stb_image.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 GLenum channelsToFormat(int n)
 {
@@ -20,28 +23,64 @@ GLenum channelsToFormat(int n)
     }
 }
 
-Texture::Texture(std::string_view file, bool flip):
-    m_id(0)
+// stb's flipping is global state
+struct FlipOnLoad
 {
-    stbi_set_flip_vertically_on_load(flip);
+    explicit FlipOnLoad(bool flip) { stbi_set_flip_vertically_on_load(flip); }
+    ~FlipOnLoad() { stbi_set_flip_vertically_on_load(false); }
+    FlipOnLoad(const FlipOnLoad &) = delete;
+    FlipOnLoad &operator=(const FlipOnLoad &) = delete;
+};
 
-    int width, height, channels;
+Texture::Texture(std::string_view file, bool flip):
+    m_id(0),
+    m_width(0),
+    m_height(0)
+{
+    FlipOnLoad flipOnLoad(flip);
+
+    int nrChannels;
     Path texturePath = getAssetPath(file);
 
-    unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &channels, 0);
+    if (stbi_is_hdr(cpath(texturePath))) {
+        float *data = stbi_loadf(cpath(texturePath), &m_width, &m_height, &nrChannels, 3);
+
+        if (!data)
+            throw std::runtime_error("Failed to load texture: " + texturePath.string());
+
+        // Half floats top out at 65504: brighter texels, like an unclipped sun in an HDRI, would become Inf
+        // and then NaN in tone mapping
+        size_t count = static_cast<size_t>(m_width) * static_cast<size_t>(m_height) * 3;
+        for (size_t i = 0; i < count; ++i)
+            data[i] = std::min(data[i], 65504.0f);
+
+        // No mipmaps: glGenerateMipmap needs a color-renderable format, which RGB16F isn't in core ES 3.0
+        m_id = genTexture(false);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, m_width, m_height, 0, GL_RGB, GL_FLOAT, data);
+        stbi_image_free(data);
+        return;
+    }
+
+    unsigned char *data = stbi_load(cpath(texturePath), &m_width, &m_height, &nrChannels, 0);
 
     if (!data)
         throw std::runtime_error("Failed to load texture: " + texturePath.string());
 
-    genTexture(width, height, channels, data);
-
+    m_id = genTexture(true);
+    GLenum format = channelsToFormat(nrChannels);
+    glTexImage2D(GL_TEXTURE_2D, 0, format == GL_RED ? GL_R8 : format, m_width, m_height, 0, format, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
     stbi_image_free(data);
 }
 
 Texture::Texture(int width, int height, int channels, const unsigned char *data):
-    m_id(0)
+    m_id(genTexture(true)),
+    m_width(width),
+    m_height(height)
 {
-    genTexture(width, height, channels, data);
+    GLenum format = channelsToFormat(channels);
+    glTexImage2D(GL_TEXTURE_2D, 0, format == GL_RED ? GL_R8 : format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
 }
 
 Texture::~Texture()
@@ -50,19 +89,17 @@ Texture::~Texture()
         glDeleteTextures(1, &m_id);
 }
 
-void Texture::genTexture(int width, int height, int channels, const unsigned char *data)
+unsigned int Texture::genTexture(bool mipmaps)
 {
-    glGenTextures(1, &m_id);
-    glBindTexture(GL_TEXTURE_2D, m_id);
+    unsigned int id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    GLenum format = channelsToFormat(channels);
-    glTexImage2D(GL_TEXTURE_2D, 0, format == GL_RED ? GL_R8 : format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    return id;
 }
 
 void Texture::activate(int unit)
@@ -76,6 +113,16 @@ void Texture::activate(int unit)
 unsigned int Texture::id() const
 {
     return m_id;
+}
+
+int Texture::width() const
+{
+    return m_width;
+}
+
+int Texture::height() const
+{
+    return m_height;
 }
 
 void Texture::filtering(int mag, int min)
@@ -94,37 +141,55 @@ void Texture::wrapping(int s, int t)
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-// Cubemap face order:
-// 1. Right  (POSITIVE_X)
-// 2. Left   (NEGATIVE_X)
-// 3. Top    (POSITIVE_Y)
-// 4. Bottom (NEGATIVE_Y)
-// 5. Back   (POSITIVE_Z)
-// 6. front  (NEGATIVE_Z)
-Cubemap::Cubemap(const std::array<std::string_view, 6> &files):
-    m_id(0)
+// Generates and binds a cubemap with edge clamping and linear filtering
+static unsigned int genCubemap()
 {
-    glGenTextures(1, &m_id);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, m_id);
+    unsigned int id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, id);
 
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    return id;
+}
 
+// Cubemap face order:
+// 1. Right  (POSITIVE_X)
+// 2. Left   (NEGATIVE_X)
+// 3. Top    (POSITIVE_Y)
+// 4. Bottom (NEGATIVE_Y)
+// 5. Front  (POSITIVE_Z)
+// 6. Back   (NEGATIVE_Z)
+// Cubemaps are left-handed, so shaders negate z when sampling: the front face then faces -Z in the world
+Cubemap::Cubemap(const std::array<std::string_view, 6> &files):
+    m_id(genCubemap()),
+    m_size(0)
+{
     for (size_t i = 0; i < files.size(); ++i) {
         int width, height, nrChannels;
         Path texturePath = getAssetPath(files[i]);
 
-        unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &nrChannels, 0);
+        // Always as RGBA, whatever the file has: its rows also meet GL's default 4 byte alignment at any width
+        unsigned char *data = stbi_load(cpath(texturePath), &width, &height, &nrChannels, 4);
 
         if (!data)
             throw std::runtime_error("Failed to load texture: " + texturePath.string());
 
-        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<int>(i), 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<int>(i), 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
         stbi_image_free(data);
+        m_size = width;
     }
+}
+
+Cubemap::Cubemap(int size):
+    m_id(genCubemap()),
+    m_size(size)
+{
+    for (int i = 0; i < 6; ++i)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 }
 
 Cubemap::~Cubemap()
@@ -144,6 +209,31 @@ void Cubemap::activate(int unit)
 unsigned int Cubemap::id() const
 {
     return m_id;
+}
+
+int Cubemap::size() const
+{
+    return m_size;
+}
+
+std::vector<unsigned char> Cubemap::readFace(int face) const
+{
+    int savedFramebuffer;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &savedFramebuffer);
+
+    // ES has no glGetTexImage: textures are read through a framebuffer
+    unsigned int framebuffer;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face), m_id, 0);
+
+    std::vector<unsigned char> pixels(static_cast<size_t>(m_size) * static_cast<size_t>(m_size) * 4);
+    glReadPixels(0, 0, m_size, m_size, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(savedFramebuffer));
+    glDeleteFramebuffers(1, &framebuffer);
+    return pixels;
 }
 
 void Cubemap::filtering(int mag, int min)

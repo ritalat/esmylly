@@ -12,6 +12,7 @@ set(SOURCES camera.cc
             path.cc
             shader.cc
             shader_set.cc
+            skybox.cc
             text_bitmap.cc
             texture.cc)
 
@@ -29,6 +30,7 @@ set(HEADERS api_decl.hh
             shader.hh
             shader_set.hh
             shapes.hh
+            skybox.hh
             text_bitmap.hh
             texture.hh)
 

@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(SAMPLES gltfview
-            PARENT_SCOPE)
+set(SAMPLES gltfview)
+
+# Command line tools, no use on the web
+if(NOT EMSCRIPTEN)
+    list(APPEND SAMPLES hdri2cube)
+endif()
+
+set(SAMPLES ${SAMPLES} PARENT_SCOPE)
 
 function(create_sample name)
     add_executable(${name} tests/${name}.cc)
