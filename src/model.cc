@@ -6,9 +6,15 @@
 
 #include <cstdint>
 
-void Mesh::addPrim(Prim prim)
+void Mesh::addPrim(Prim prim, const Bounds &primBounds)
 {
     m_prims.push_back(prim);
+    m_bounds.expand(primBounds);
+}
+
+const Bounds &Mesh::bounds() const
+{
+    return m_bounds;
 }
 
 void Mesh::draw(ShaderSet &shaders, const glm::mat4 &world, GLRenderState &state) const

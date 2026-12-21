@@ -7,7 +7,6 @@
 #include "glad/gles2.h"
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glm/glm.hpp"
-#include "glm/gtc/matrix_transform.hpp"
 #include "glm/gtc/quaternion.hpp"
 #include "glm/gtx/matrix_decompose.hpp"
 #include "tiny_gltf.h"
@@ -28,91 +27,6 @@
 #else
     #define DEBUG_LOG(...) ((void)0)
 #endif
-
-Node::Node(std::string name, int meshIndex):
-    m_scale(1.0f),
-    m_rotate(1.0f),
-    m_translate(1.0f),
-    m_name(std::move(name)),
-    m_meshIndex(meshIndex),
-    m_parent(nullptr)
-{
-}
-
-Node::~Node()
-{
-}
-
-void Node::scale(const glm::mat4 &m, const glm::vec3 &v)
-{
-    m_scale = glm::scale(m, v);
-}
-
-void Node::scale(const glm::vec3 &v)
-{
-    m_scale = glm::scale(m_scale, v);
-}
-
-void Node::rotate(const glm::mat4 &m, const float angle, const glm::vec3 &v)
-{
-    m_rotate = glm::rotate(m, angle, v);
-}
-
-void Node::rotate(const float angle, const glm::vec3 &v)
-{
-    m_rotate = glm::rotate(m_rotate, angle, v);
-}
-
-void Node::rotate(const glm::mat4 &m, const glm::quat &q)
-{
-    m_rotate = m * glm::mat4_cast(q);
-}
-
-void Node::rotate(const glm::quat &q)
-{
-    m_rotate = m_rotate * glm::mat4_cast(q);
-}
-
-void Node::translate(const glm::mat4 &m, const glm::vec3 &v)
-{
-    m_translate = glm::translate(m, v);
-}
-
-void Node::translate(const glm::vec3 &v)
-{
-    m_translate = glm::translate(m_translate, v);
-}
-
-glm::mat4 Node::localMatrix() const
-{
-    return m_translate * m_rotate * m_scale;
-}
-
-void Node::addChild(std::unique_ptr<Node> child)
-{
-    child->m_parent = this;
-    m_children.push_back(std::move(child));
-}
-
-const std::vector<std::unique_ptr<Node>> &Node::children() const
-{
-    return m_children;
-}
-
-Node *Node::parent() const
-{
-    return m_parent;
-}
-
-int Node::meshIndex() const
-{
-    return m_meshIndex;
-}
-
-std::string_view Node::name() const
-{
-    return m_name;
-}
 
 namespace {
 
@@ -456,10 +370,10 @@ void Himmeli::processMesh(const tinygltf::Model &gltfModel, int meshIndex)
             continue;
         }
         // glTF requires min/max on POSITION accessors; tolerate files that omit them
+        Bounds primBounds;
         if (posAcc.minValues.size() == 3 && posAcc.maxValues.size() == 3) {
-            Bounds &mb = m_meshBounds[static_cast<size_t>(meshIndex)];
-            mb.expand(glm::vec3(posAcc.minValues[0], posAcc.minValues[1], posAcc.minValues[2]));
-            mb.expand(glm::vec3(posAcc.maxValues[0], posAcc.maxValues[1], posAcc.maxValues[2]));
+            primBounds.expand(glm::vec3(posAcc.minValues[0], posAcc.minValues[1], posAcc.minValues[2]));
+            primBounds.expand(glm::vec3(posAcc.maxValues[0], posAcc.maxValues[1], posAcc.maxValues[2]));
         }
         primCaps |= CAP_A_POSITION;
 
@@ -583,14 +497,18 @@ void Himmeli::processMesh(const tinygltf::Model &gltfModel, int meshIndex)
         prim.materialUBO = uboForMaterial(gltfModel, gltfPrim.material);
         prim.caps = primCaps;
 
-        mesh.addPrim(prim);
+        mesh.addPrim(prim, primBounds);
     }
 }
 
 std::unique_ptr<Node> Himmeli::buildNode(const tinygltf::Model &gltfModel, int nodeIndex)
 {
     const tinygltf::Node &node = gltfModel.nodes[static_cast<size_t>(nodeIndex)];
-    auto result = std::make_unique<Node>(node.name, node.mesh);
+    if (node.mesh >= static_cast<int>(m_meshes.size()))
+        throw std::runtime_error("glTF node '" + node.name + "' has an out of range mesh index");
+
+    // m_meshes was sized before any node was built and never resizes, so the pointer stays valid
+    auto result = std::make_unique<Node>(node.name, node.mesh >= 0 ? &m_meshes[static_cast<size_t>(node.mesh)] : nullptr);
 
     glm::vec3 t(0.0f), s(1.0f);
     glm::quat r(1.0f, 0.0f, 0.0f, 0.0f);
@@ -631,8 +549,7 @@ std::unique_ptr<Node> Himmeli::buildNode(const tinygltf::Model &gltfModel, int n
 }
 
 Himmeli::Himmeli(std::string_view file):
-    Node(std::string(file), -1),
-    m_modelUBO(0),
+    Node(std::string(file)),
     m_defaultTexture(nullptr)
 {
     DEBUG_LOG("Loading glTF file: %s\n", file.data());
@@ -665,17 +582,10 @@ Himmeli::Himmeli(std::string_view file):
 
     m_meshes.resize(gltfModel.meshes.size());
     m_meshUploaded.assign(gltfModel.meshes.size(), false);
-    m_meshBounds.assign(gltfModel.meshes.size(), Bounds{});
 
     DEBUG_LOG("  Nodes: %lu\n", gltfModel.nodes.size());
     DEBUG_LOG("  Meshes: %lu\n", gltfModel.meshes.size());
     DEBUG_LOG("  Materials: %lu\n", gltfModel.materials.size());
-
-    glGenBuffers(1, &m_modelUBO);
-    glBindBuffer(GL_UNIFORM_BUFFER, m_modelUBO);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(ModelUBO), NULL, GL_DYNAMIC_DRAW);
-
-    glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
     // GL objects are created while the node tree is built, and the destructor doesn't run if the
     // constructor throws, so release them here before letting the error through
@@ -708,61 +618,4 @@ void Himmeli::releaseGL()
         glDeleteBuffers(1, &buf);
     m_glBuffers.clear();
     m_bufferViewBuffers.clear();
-
-    if (m_modelUBO)
-        glDeleteBuffers(1, &m_modelUBO);
-}
-
-void Himmeli::accumulateBounds(const Node &node, const glm::mat4 &parentWorld, Bounds &bounds) const
-{
-    glm::mat4 world = parentWorld * node.localMatrix();
-
-    if (node.meshIndex() >= 0) {
-        const Bounds &mb = m_meshBounds[static_cast<size_t>(node.meshIndex())];
-        if (mb.valid) {
-            for (int corner = 0; corner < 8; ++corner) {
-                glm::vec3 p((corner & 1) ? mb.max.x : mb.min.x,
-                            (corner & 2) ? mb.max.y : mb.min.y,
-                            (corner & 4) ? mb.max.z : mb.min.z);
-                bounds.expand(glm::vec3(world * glm::vec4(p, 1.0f)));
-            }
-        }
-    }
-
-    for (const auto &child : node.children())
-        accumulateBounds(*child, world, bounds);
-}
-
-Bounds Himmeli::bounds() const
-{
-    Bounds result;
-    for (const auto &child : children())
-        accumulateBounds(*child, glm::mat4(1.0f), result);
-    return result;
-}
-
-void Himmeli::drawSubtree(ShaderSet &shaders, const Node &node, const glm::mat4 &parentWorld, GLRenderState &state) const
-{
-    glm::mat4 world = parentWorld * node.localMatrix();
-
-    if (node.meshIndex() >= 0)
-        m_meshes[static_cast<size_t>(node.meshIndex())].draw(shaders, world, state);
-
-    for (const auto &child : node.children())
-        drawSubtree(shaders, *child, world, state);
-}
-
-void Himmeli::draw(ShaderSet &shaders)
-{
-    glBindBufferBase(GL_UNIFORM_BUFFER, 2, m_modelUBO);
-
-    GLRenderState state {
-        .boundVAO = 0,
-        .modelUBO = m_modelUBO,
-        .boundMaterialUBO = 0,
-        .boundShader = nullptr
-    };
-
-    for (const auto &child : children())
-        drawSubtree(shaders, *child, localMatrix(), state);
 }

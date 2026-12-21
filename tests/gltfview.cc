@@ -7,6 +7,7 @@
 #include "model.hh"
 #include "path.hh"
 #include "shader_set.hh"
+#include "shape.hh"
 #include "skybox.hh"
 #include "text_bitmap.hh"
 #include "texture.hh"
@@ -29,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 const char *samplesRoot = "gltf-samples/Models";
@@ -53,9 +55,27 @@ const std::array<std::string_view, 6> cubemapSkyImages {
 
 const float reflectionStrength = 0.3f;
 
-// Light direction relative to the model, scaled by the model's size
+// Light direction relative to the model, scaled by the model's size: above and to the right of the orbit camera's
+// starting position in front of the model
 const glm::vec3 lightOffset(2.0f, 3.0f, 3.0f);
 const glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+// Shapes are framed from this far above (in degrees) rather than level with them, or a plane would be seen edge-on
+const float shapeViewPitch = 25.0f;
+
+// The built-in shapes the shape menu can show in place of the glTF model, at fixed sizes for now
+struct ShapeChoice
+{
+    const char *name;
+    std::unique_ptr<Shape> (*make)();
+};
+
+const ShapeChoice shapeChoices[] = {
+    { "Box", []() { return Shape::box(glm::vec3(0.5f)); } },
+    { "Sphere", []() { return Shape::sphere(0.5f); } },
+    { "Capsule", []() { return Shape::capsule(0.25f, 0.25f); } },
+    { "Plane", []() { return Shape::plane(glm::vec2(1.0f)); } },
+};
 
 static std::string lowercase(std::string s)
 {
@@ -318,6 +338,64 @@ struct EnvironmentUBO
     float pad2;
 };
 
+// Modal menu for showing one of the built-in shapes in place of the glTF model, or going back to the model
+class ShapeMenu
+{
+public:
+    ShapeMenu(Gui &gui, std::function<void(const ShapeChoice &)> showShape, std::function<void()> showGltf);
+    // gltfName labels the entry going back to the last glTF model
+    void open(const std::string &gltfName);
+    void close();
+    bool isOpen() const;
+
+private:
+    Gui &m_gui;
+    Overlay *m_overlay;
+    Button *m_gltf;
+};
+
+ShapeMenu::ShapeMenu(Gui &gui, std::function<void(const ShapeChoice &)> showShape, std::function<void()> showGltf):
+    m_gui(gui)
+{
+    m_overlay = m_gui.root().add<Overlay>();
+    m_overlay->setVisible(false);
+    m_overlay->onDismiss = [this]() { close(); };
+
+    Panel *menu = m_overlay->add<Panel>();
+    menu->setPlacement(Placement::Center);
+    menu->add<Label>("Select shape");
+
+    auto addItem = [menu](std::string_view text) {
+        Button *item = menu->add<Button>(text);
+        item->setFlat(true);
+        item->setTextAlignment(Button::Alignment::Left);
+        return item;
+    };
+
+    for (const ShapeChoice &choice : shapeChoices)
+        addItem(choice.name)->onClicked = [this, showShape, &choice]() { close(); showShape(choice); };
+
+    m_gltf = addItem({});
+    m_gltf->onClicked = [this, showGltf]() { close(); showGltf(); };
+}
+
+void ShapeMenu::open(const std::string &gltfName)
+{
+    m_gltf->setText("glTF: " + gltfName);
+    m_overlay->setVisible(true);
+    m_gui.setFocus(nullptr);
+}
+
+void ShapeMenu::close()
+{
+    m_overlay->setVisible(false);
+}
+
+bool ShapeMenu::isOpen() const
+{
+    return m_overlay->visible();
+}
+
 class GltfViewES3: public GLlelu
 {
 public:
@@ -329,11 +407,16 @@ private:
     // Returns an empty string on success; on failure the current model stays
     std::string loadModel(const std::string &path);
     void setModel(std::unique_ptr<Himmeli> model, const std::string &path);
+    void showGltf();
+    void showShape(const ShapeChoice &choice);
+    // Displays the node, which is m_gltf or m_shape, framing the camera on it
+    void show(Node &node, const std::string &name, bool fromAbove);
     void frameCamera();
     void syncFreeCamera();
     void setFreeCamera(bool free);
     void swapSkybox();
-    bool browsing() const;
+    // Whether a modal dialog or menu is taking the input
+    bool dialogOpen() const;
 
     CameraOrbit m_orbit;
     Camera m_freeCam;
@@ -351,8 +434,13 @@ private:
     Skybox *m_skybox;
     bool m_showSkybox;
     bool m_reflections;
-    std::unique_ptr<Himmeli> m_model;
+    // The last glTF model loaded, kept while a shape is shown in its place
+    std::unique_ptr<Himmeli> m_gltf;
     std::string m_modelPath;
+    std::unique_ptr<Shape> m_shape;
+    // Whichever of the two is shown
+    Node *m_model;
+    bool m_viewFromAbove;
     glm::vec3 m_modelCenter;
     float m_modelRadius;
     float m_rotationAngle;
@@ -365,6 +453,7 @@ private:
     uint64_t m_fpsWindowStart;
     int m_fpsFrames;
     std::unique_ptr<SampleBrowser> m_browser;
+    std::unique_ptr<ShapeMenu> m_shapeMenu;
 };
 
 GltfViewES3::GltfViewES3(int argc, char *argv[]):
@@ -379,6 +468,8 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
     m_skybox(&m_hdriSky),
     m_showSkybox(true),
     m_reflections(false),
+    m_model(nullptr),
+    m_viewFromAbove(false),
     m_modelCenter(0.0f),
     m_modelRadius(1.0f),
     m_rotationAngle(0.0f),
@@ -442,6 +533,10 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
         m_browser->resize(fbSize());
     }
 
+    // Opened with B. Also added after the panel, to be on top of it
+    m_shapeMenu = std::make_unique<ShapeMenu>(m_gui, [this](const ShapeChoice &choice) { showShape(choice); },
+                                              [this]() { showGltf(); });
+
     // A model that fails to load at startup is fatal, with the loader's full error
     std::string path(getModel(argc, argv));
     setModel(std::make_unique<Himmeli>(path), path);
@@ -460,9 +555,28 @@ std::string GltfViewES3::loadModel(const std::string &path)
 
 void GltfViewES3::setModel(std::unique_ptr<Himmeli> model, const std::string &path)
 {
-    m_model = std::move(model);
+    m_gltf = std::move(model);
     m_modelPath = path;
-    m_modelLabel->setText(std::filesystem::path(path).filename().string());
+    showGltf();
+}
+
+void GltfViewES3::showGltf()
+{
+    m_shape.reset();
+    show(*m_gltf, std::filesystem::path(m_modelPath).filename().string(), false);
+}
+
+void GltfViewES3::showShape(const ShapeChoice &choice)
+{
+    m_shape = choice.make();
+    show(*m_shape, choice.name, true);
+}
+
+void GltfViewES3::show(Node &node, const std::string &name, bool fromAbove)
+{
+    m_model = &node;
+    m_viewFromAbove = fromAbove;
+    m_modelLabel->setText(name);
 
     Bounds bounds = m_model->bounds();
     m_modelCenter = bounds.valid ? (bounds.min + bounds.max) * 0.5f : glm::vec3(0.0f);
@@ -477,6 +591,8 @@ void GltfViewES3::setModel(std::unique_ptr<Himmeli> model, const std::string &pa
 void GltfViewES3::frameCamera()
 {
     m_orbit.frame(m_modelCenter, m_modelRadius);
+    if (m_viewFromAbove)
+        m_orbit.data.pitch = shapeViewPitch;
     if (m_freeMode)
         syncFreeCamera();
 }
@@ -514,9 +630,9 @@ void GltfViewES3::swapSkybox()
     }
 }
 
-bool GltfViewES3::browsing() const
+bool GltfViewES3::dialogOpen() const
 {
-    return m_browser && m_browser->isOpen();
+    return (m_browser && m_browser->isOpen()) || m_shapeMenu->isOpen();
 }
 
 SDL_AppResult GltfViewES3::event(SDL_Event *event)
@@ -527,9 +643,11 @@ SDL_AppResult GltfViewES3::event(SDL_Event *event)
     if (event->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED && event->window.windowID == windowId() && m_browser)
         m_browser->resize(fbSize());
 
-    if (!browsing()) {
+    if (!dialogOpen()) {
         if (event->type == SDL_EVENT_KEY_UP && event->key.scancode == SDL_SCANCODE_C)
             setFreeCamera(!m_freeMode);
+        if (event->type == SDL_EVENT_KEY_UP && event->key.scancode == SDL_SCANCODE_B)
+            m_shapeMenu->open(std::filesystem::path(m_modelPath).filename().string());
         if (event->type == SDL_EVENT_KEY_UP && event->key.scancode == SDL_SCANCODE_V)
             swapSkybox();
 
@@ -545,7 +663,7 @@ SDL_AppResult GltfViewES3::event(SDL_Event *event)
 SDL_AppResult GltfViewES3::iterate()
 {
     if (m_freeMode)
-        m_freeCam.iterate(!browsing());
+        m_freeCam.iterate(!dialogOpen());
     else
         m_orbit.iterate();
 

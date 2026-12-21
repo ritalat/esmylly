@@ -8,10 +8,12 @@ set(SOURCES camera.cc
             gui_widgets.cc
             himmeli.cc
             model.cc
+            node.cc
             os_info.cc
             path.cc
             shader.cc
             shader_set.cc
+            shape.cc
             skybox.cc
             text_bitmap.cc
             texture.cc)
@@ -25,10 +27,12 @@ set(HEADERS api_decl.hh
             gui.hh
             himmeli.hh
             model.hh
+            node.hh
             os_info.hh
             path.hh
             shader.hh
             shader_set.hh
+            shape.hh
             shapes.hh
             skybox.hh
             text_bitmap.hh

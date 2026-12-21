@@ -34,6 +34,29 @@ struct GLRenderState
     Shader *boundShader;
 };
 
+// Axis-aligned bounding box; min/max are meaningless unless valid
+struct Bounds
+{
+    glm::vec3 min = glm::vec3(0.0f);
+    glm::vec3 max = glm::vec3(0.0f);
+    bool valid = false;
+
+    void expand(const glm::vec3 &p)
+    {
+        min = valid ? glm::min(min, p) : p;
+        max = valid ? glm::max(max, p) : p;
+        valid = true;
+    }
+
+    void expand(const Bounds &b)
+    {
+        if (b.valid) {
+            expand(b.min);
+            expand(b.max);
+        }
+    }
+};
+
 struct Prim
 {
     unsigned int vao;
@@ -49,11 +72,15 @@ struct Prim
 class MYLLY_API Mesh
 {
 public:
-    void addPrim(Prim prim);
+    // primBounds is the primitive's vertex positions' bounds, left invalid if unknown
+    void addPrim(Prim prim, const Bounds &primBounds);
+    // Of the primitives whose bounds are known
+    const Bounds &bounds() const;
     void draw(ShaderSet &shaders, const glm::mat4 &world, GLRenderState &state) const;
 
 private:
     std::vector<Prim> m_prims;
+    Bounds m_bounds;
 };
 
 unsigned int createGLBuffer(unsigned int target, const void *data, size_t byteLength);
