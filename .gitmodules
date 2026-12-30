@@ -10,3 +10,6 @@
 [submodule "external/tinygltf"]
 	path = external/tinygltf
 	url = https://github.com/syoyo/tinygltf.git
+[submodule "external/box3d"]
+	path = external/box3d
+	url = https://github.com/erincatto/box3d.git

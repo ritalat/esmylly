@@ -1,7 +1,10 @@
 #include "node.hh"
 
+#include "physics.hh"
+
 #include "glm/gtc/matrix_transform.hpp"
 
+#include <stdexcept>
 #include <utility>
 
 Node::Node(std::string name, const Mesh *mesh):
@@ -76,6 +79,9 @@ glm::mat4 Node::worldMatrix() const
 
 void Node::addChild(std::unique_ptr<Node> child)
 {
+    if (child->containsBody())
+        throw std::logic_error("Node '" + child->m_name + "' can't become a child, it or a descendant has a body");
+
     child->m_parent = this;
     m_children.push_back(std::move(child));
 }
@@ -98,6 +104,22 @@ const Mesh *Node::mesh() const
 std::string_view Node::name() const
 {
     return m_name;
+}
+
+Body *Node::body() const
+{
+    return m_body.get();
+}
+
+bool Node::containsBody() const
+{
+    if (m_body)
+        return true;
+    for (const auto &child : m_children) {
+        if (child->containsBody())
+            return true;
+    }
+    return false;
 }
 
 void Node::setMesh(const Mesh *mesh)

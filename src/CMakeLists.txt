@@ -11,6 +11,7 @@ set(SOURCES camera.cc
             node.cc
             os_info.cc
             path.cc
+            physics.cc
             shader.cc
             shader_set.cc
             shape.cc
@@ -30,6 +31,7 @@ set(HEADERS api_decl.hh
             node.hh
             os_info.hh
             path.hh
+            physics.hh
             shader.hh
             shader_set.hh
             shape.hh
@@ -55,10 +57,8 @@ endif()
 
 if(UNIX AND NOT EMSCRIPTEN)
     target_compile_options(mylly PRIVATE "-fvisibility=hidden")
-    if(NOT SYSTEM_SDL)
-        target_link_options(mylly PUBLIC "-Wl,--enable-new-dtags")
-        set_target_properties(mylly PROPERTIES INSTALL_RPATH "\${ORIGIN}")
-    endif()
+    target_link_options(mylly PUBLIC "-Wl,--enable-new-dtags")
+    set_target_properties(mylly PROPERTIES INSTALL_RPATH "\${ORIGIN}")
 endif()
 
 if(MSVC)
@@ -79,4 +79,5 @@ target_include_directories(mylly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 
 target_link_libraries(mylly SDL3::SDL3
                             glm::glm
+                            box3d::box3d
                             single_header)

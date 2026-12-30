@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(SAMPLES gltfview)
+set(SAMPLES gltfview
+            sandbox)
 
 # Command line tools, no use on the web
 if(NOT EMSCRIPTEN)

@@ -11,6 +11,15 @@ endif()
 
 add_subdirectory(glm)
 
+# Shared since Box3D keeps its worlds in globals
+if(NOT EMSCRIPTEN)
+    set(BUILD_SHARED_LIBS ON)
+endif()
+add_subdirectory(box3d EXCLUDE_FROM_ALL)
+unset(BUILD_SHARED_LIBS)
+set_target_properties(box3d PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+                                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/stb)
 
