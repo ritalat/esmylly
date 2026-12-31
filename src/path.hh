@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+namespace mly {
+
 using Path = std::filesystem::path;
 
 #ifdef WIN32
@@ -22,3 +24,5 @@ MYLLY_API Path getPath(std::string_view file);
 MYLLY_API Path getAssetPath(std::string_view file);
 MYLLY_API Path getShaderPath(std::string_view file);
 MYLLY_API std::string slurpFile(const Path &path);
+
+} // namespace mly

@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <exception>
 
-#define GLLELU_MAIN_IMPLEMENTATION(Lelu)                                                        \
+#define ESMYLLY_MAIN_IMPLEMENTATION(Lelu)                                                       \
 class Lelu;                                                                                     \
                                                                                                 \
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)                               \

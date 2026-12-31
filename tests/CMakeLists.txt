@@ -16,7 +16,7 @@ function(create_sample name)
     if(WIN32)
         # This only works with generated VS solutions
         # When using VS builtin cmake support you must edit CMakeSettings.json instead
-        set(VSENV "GLLELU_DATADIR=${CMAKE_SOURCE_DIR}")
+        set(VSENV "ESMYLLY_DATADIR=${CMAKE_SOURCE_DIR}")
         # Only set the correct subsystem for release builds
         # This way we can easily see console output in debug builds
         set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>

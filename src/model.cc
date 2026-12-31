@@ -6,6 +6,8 @@
 
 #include <cstdint>
 
+namespace mly {
+
 void Mesh::addPrim(Prim prim, const Bounds &primBounds)
 {
     m_prims.push_back(prim);
@@ -70,3 +72,5 @@ void setVertexAttrib(unsigned int location, int numComponents, unsigned int glCo
                           strideBytes, reinterpret_cast<void *>(offsetBytes));
     glEnableVertexAttribArray(location);
 }
+
+} // namespace mly

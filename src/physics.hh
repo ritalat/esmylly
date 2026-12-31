@@ -9,6 +9,8 @@
 #include <functional>
 #include <vector>
 
+namespace mly {
+
 class Node;
 
 // The rigid body moving a node. It's made by PhysicsWorld::addBody() and owned by the node, so deleting the node takes
@@ -90,3 +92,5 @@ private:
     float m_pendingTime;
     std::vector<b3BodyId> m_moved;
 };
+
+} // namespace mly

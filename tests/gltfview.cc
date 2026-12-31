@@ -1,7 +1,7 @@
 #include "camera.hh"
 #include "camera_orbit.hh"
-#include "gllelu.hh"
-#include "gllelu_main.hh"
+#include "esmylly.hh"
+#include "esmylly_main.hh"
 #include "gui.hh"
 #include "himmeli.hh"
 #include "model.hh"
@@ -32,6 +32,8 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+using namespace mly;
 
 const char *samplesRoot = "gltf-samples/Models";
 const char *defaultModel = "gltf-samples/Models/Duck/glTF/Duck.gltf";
@@ -396,7 +398,7 @@ bool ShapeMenu::isOpen() const
     return m_overlay->visible();
 }
 
-class GltfViewES3: public GLlelu
+class GltfViewES3: public EsMylly
 {
 public:
     GltfViewES3(int argc, char *argv[]);
@@ -457,7 +459,7 @@ private:
 };
 
 GltfViewES3::GltfViewES3(int argc, char *argv[]):
-    GLlelu(argc, argv),
+    EsMylly(argc, argv),
     m_orbit(this),
     m_freeCam(this),
     m_freeMode(false),
@@ -507,6 +509,19 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
 
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
+    // A model that fails to load at startup is fatal, with the loader's full error
+#if defined(__EMSCRIPTEN__)
+    std::string path("assets/teapot.glb");
+#else
+    std::string path(getModel(argc, argv));
+#endif
+
+    // Match the old cubemaps.cc sample :)
+    if (path == "assets/teapot.glb") {
+        swapSkybox();
+        m_reflections = true;
+    }
+
     Panel *panel = m_gui.root().add<Panel>();
     panel->setPosition(10, 10);
     m_modelLabel = panel->add<Label>();
@@ -537,8 +552,6 @@ GltfViewES3::GltfViewES3(int argc, char *argv[]):
     m_shapeMenu = std::make_unique<ShapeMenu>(m_gui, [this](const ShapeChoice &choice) { showShape(choice); },
                                               [this]() { showGltf(); });
 
-    // A model that fails to load at startup is fatal, with the loader's full error
-    std::string path(getModel(argc, argv));
     setModel(std::make_unique<Himmeli>(path), path);
     setFreeCamera(false);
 }
@@ -657,7 +670,7 @@ SDL_AppResult GltfViewES3::event(SDL_Event *event)
             m_orbit.event(event);
     }
 
-    return GLlelu::event(event);
+    return EsMylly::event(event);
 }
 
 SDL_AppResult GltfViewES3::iterate()
@@ -732,7 +745,7 @@ SDL_AppResult GltfViewES3::iterate()
 
     m_gui.draw();
 
-    return GLlelu::iterate();
+    return EsMylly::iterate();
 }
 
-GLLELU_MAIN_IMPLEMENTATION(GltfViewES3)
+ESMYLLY_MAIN_IMPLEMENTATION(GltfViewES3)

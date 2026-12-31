@@ -1,4 +1,4 @@
-#include "gllelu.hh"
+#include "esmylly.hh"
 #include "skybox.hh"
 #include "texture.hh"
 
@@ -18,6 +18,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+using namespace mly;
 
 const int maxFaceSize = 16384;
 // Above 90 stb keeps the colors at full resolution
@@ -42,7 +44,7 @@ static bool parseOptions(int argc, char *argv[], Options &options)
             options.format = arg.substr(2);
         else if (arg.substr(0, 2) != "--")
             positional.push_back(arg);
-        else if (arg != "--headless") // Handled by GLlelu
+        else if (arg != "--headless") // Handled by EsMylly
             return false;
     }
     if (positional.empty() || positional.size() > 2)
@@ -106,7 +108,7 @@ int main(int argc, char *argv[])
         if (!stbi_is_hdr(options.image.c_str()))
             throw std::runtime_error("Not a readable Radiance .hdr image: " + options.image);
 
-        GLlelu gl(argc, argv);
+        EsMylly gl(argc, argv);
         // An absolute path, or it would be searched from the assets
         Skybox skybox(std::filesystem::absolute(options.image).string());
         const Cubemap &cubemap = skybox.cubemap();

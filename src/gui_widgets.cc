@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 
+namespace mly {
+
 static Size scaled(Size s, int scale)
 {
     return { s.width * scale, s.height * scale };
@@ -591,3 +593,5 @@ bool Overlay::keyPress(const KeyEvent &event)
         onDismiss();
     return true;
 }
+
+} // namespace mly

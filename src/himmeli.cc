@@ -28,6 +28,8 @@
     #define DEBUG_LOG(...) ((void)0)
 #endif
 
+namespace mly {
+
 namespace {
 
 unsigned int componentTypeToGL(int componentType)
@@ -619,3 +621,5 @@ void Himmeli::releaseGL()
     m_glBuffers.clear();
     m_bufferViewBuffers.clear();
 }
+
+} // namespace mly

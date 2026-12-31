@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <string>
 
+namespace mly {
+
 std::string shaderCapStr(ShaderCaps caps)
 {
     std::string capStr;
@@ -161,3 +163,5 @@ Shader *ShaderSet::select(ShaderCaps caps)
     m_selected[caps] = shader;
     return shader;
 }
+
+} // namespace mly

@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+namespace mly {
+
 class MYLLY_API Texture
 {
 public:
@@ -56,3 +58,5 @@ private:
     unsigned int m_id;
     int m_size;
 };
+
+} // namespace mly

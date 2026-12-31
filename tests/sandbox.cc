@@ -1,7 +1,7 @@
 #include "camera.hh"
 #include "camera_orbit.hh"
-#include "gllelu.hh"
-#include "gllelu_main.hh"
+#include "esmylly.hh"
+#include "esmylly_main.hh"
 #include "gui.hh"
 #include "physics.hh"
 #include "shader_set.hh"
@@ -24,6 +24,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+using namespace mly;
 
 const glm::vec2 floorHalfExtents(6.0f);
 const int initialShapes = 24;
@@ -77,7 +79,7 @@ struct SceneUBO
     glm::vec4 viewPos;
 };
 
-class SandboxES3: public GLlelu
+class SandboxES3: public EsMylly
 {
 public:
     SandboxES3(int argc, char *argv[]);
@@ -129,7 +131,7 @@ private:
 };
 
 SandboxES3::SandboxES3(int argc, char *argv[]):
-    GLlelu(argc, argv),
+    EsMylly(argc, argv),
     m_orbit(this),
     m_freeCam(this),
     m_freeMode(false),
@@ -454,7 +456,7 @@ SDL_AppResult SandboxES3::event(SDL_Event *event)
     else
         m_orbit.event(event);
 
-    return GLlelu::event(event);
+    return EsMylly::event(event);
 }
 
 SDL_AppResult SandboxES3::iterate()
@@ -507,7 +509,7 @@ SDL_AppResult SandboxES3::iterate()
 
     m_gui.draw();
 
-    return GLlelu::iterate();
+    return EsMylly::iterate();
 }
 
-GLLELU_MAIN_IMPLEMENTATION(SandboxES3)
+ESMYLLY_MAIN_IMPLEMENTATION(SandboxES3)

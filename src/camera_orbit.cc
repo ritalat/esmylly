@@ -6,7 +6,9 @@
 
 #include <cmath>
 
-CameraOrbit::CameraOrbit(GLlelu *parent):
+namespace mly {
+
+CameraOrbit::CameraOrbit(EsMylly *parent):
     m_parent(parent),
     m_lastInputTicks(0)
 {
@@ -91,3 +93,5 @@ const glm::mat4 &CameraOrbit::projection() const
 {
     return m_projection;
 }
+
+} // namespace mly

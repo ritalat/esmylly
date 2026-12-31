@@ -1,7 +1,7 @@
 #pragma once
 
 #include "api_decl.hh"
-#include "gllelu.hh"
+#include "esmylly.hh"
 #include "shader.hh"
 #include "text_bitmap.hh"
 
@@ -16,6 +16,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace mly {
 
 class Gui;
 class Overlay;
@@ -253,7 +255,7 @@ private:
 class MYLLY_API Gui
 {
 public:
-    explicit Gui(GLlelu *app);
+    explicit Gui(EsMylly *app);
     ~Gui();
     Gui(const Gui &) = delete;
     Gui &operator=(const Gui &) = delete;
@@ -288,7 +290,7 @@ private:
     Overlay *topOverlay() const;
     void toFramebuffer(float wx, float wy, int &x, int &y) const;
 
-    GLlelu *m_app;
+    EsMylly *m_app;
     GuiPainter m_painter;
     std::unique_ptr<Widget> m_root;
     Widget *m_hovered;
@@ -500,3 +502,5 @@ private:
 
     bool m_pressOutside;
 };
+
+} // namespace mly

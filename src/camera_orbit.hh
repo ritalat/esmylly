@@ -1,17 +1,19 @@
 #pragma once
 
 #include "api_decl.hh"
-#include "gllelu.hh"
+#include "esmylly.hh"
 
 #include "glm/glm.hpp"
 #include "SDL3/SDL.h"
 
 #include <cstdint>
 
+namespace mly {
+
 class MYLLY_API CameraOrbit
 {
 public:
-    CameraOrbit(GLlelu *parent);
+    CameraOrbit(EsMylly *parent);
     void event(SDL_Event *event);
     void iterate();
     const glm::mat4 &view() const;
@@ -43,8 +45,10 @@ public:
     CameraData data;
 
 private:
-    GLlelu *m_parent;
+    EsMylly *m_parent;
     glm::mat4 m_view;
     glm::mat4 m_projection;
     uint64_t m_lastInputTicks;
 };
+
+} // namespace mly

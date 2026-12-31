@@ -10,6 +10,8 @@
 #define GLVERSIONMAJOR(glver) (int)glver >> 4
 #define GLVERSIONMINOR(glver) (int)glver & 0b1111
 
+namespace mly {
+
 enum class GLVersion
 {
     GL20 = GLVERSION(2, 0),
@@ -33,11 +35,11 @@ struct Size
     int height;
 };
 
-class MYLLY_API GLlelu
+class MYLLY_API EsMylly
 {
 public:
-    GLlelu(int argc, char *argv[], GLVersion glVersion = GLVersion::GL33);
-    virtual ~GLlelu();
+    EsMylly(int argc, char *argv[], GLVersion glVersion = GLVersion::GL33);
+    virtual ~EsMylly();
     virtual SDL_AppResult event(SDL_Event *event);
     virtual SDL_AppResult iterate();
     void windowName(std::string_view name);
@@ -67,3 +69,5 @@ private:
     SDL_Gamepad *m_gamepad;
     SDL_JoystickID m_gamepadId;
 };
+
+} // namespace mly

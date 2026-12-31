@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+namespace mly {
+
 Node::Node(std::string name, const Mesh *mesh):
     m_scale(1.0f),
     m_rotate(1.0f),
@@ -181,3 +183,5 @@ void Node::accumulateBounds(const glm::mat4 &toBoundsSpace, Bounds &bounds) cons
     for (const auto &child : m_children)
         child->accumulateBounds(toBoundsSpace * child->localMatrix(), bounds);
 }
+
+} // namespace mly

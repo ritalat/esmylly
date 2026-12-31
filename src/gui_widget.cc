@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+namespace mly {
+
 Widget::Widget():
     m_parent(nullptr),
     m_gui(nullptr),
@@ -295,3 +297,5 @@ void Widget::place(Widget *child, Rect r)
 {
     child->m_geometry = r;
 }
+
+} // namespace mly

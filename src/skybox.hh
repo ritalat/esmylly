@@ -9,6 +9,8 @@
 #include <array>
 #include <string_view>
 
+namespace mly {
+
 class MYLLY_API Skybox
 {
 public:
@@ -36,3 +38,5 @@ private:
     unsigned int m_vao;
     unsigned int m_vbo;
 };
+
+} // namespace mly

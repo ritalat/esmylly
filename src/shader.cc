@@ -12,6 +12,8 @@
 #include <string_view>
 #include <unordered_map>
 
+namespace mly {
+
 Shader::Shader(std::string_view vert, std::string_view frag):
     m_id(0)
 {
@@ -229,3 +231,5 @@ int Shader::getUniformLocation(std::string_view name)
     }
     return location;
 }
+
+} // namespace mly

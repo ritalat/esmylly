@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+namespace mly {
+
 struct ModelUBO
 {
     glm::mat4 model;
@@ -86,3 +88,5 @@ private:
 unsigned int createGLBuffer(unsigned int target, const void *data, size_t byteLength);
 void setVertexAttrib(unsigned int location, int numComponents, unsigned int glComponentType,
                      bool normalized, int strideBytes, size_t offsetBytes);
+
+} // namespace mly

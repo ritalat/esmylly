@@ -7,8 +7,10 @@
 #include <string>
 #include <string_view>
 
+namespace mly {
+
 const Path BASE_DIR = [](){
-    const char *env = getenv("GLLELU_DATADIR");
+    const char *env = getenv("ESMYLLY_DATADIR");
     if (env)
         return env;
     return ".";
@@ -54,3 +56,5 @@ std::string slurpFile(const Path &path)
     return std::string( (std::istreambuf_iterator<char>(stream)),
                         (std::istreambuf_iterator<char>()) );
 }
+
+} // namespace mly

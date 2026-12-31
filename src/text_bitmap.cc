@@ -29,6 +29,8 @@
 #define UNKNOWN_UNICODE 0xFFFD
 #define UTF8_IsTrailingByte(c) ((c) >= 0x80 && (c) <= 0xBF)
 
+namespace mly {
+
 static uint32_t UTF8_getch(const char *src, size_t srclen, int *inc)
 {
     const uint8_t *p = (const uint8_t *)src;
@@ -475,3 +477,5 @@ void TextRendererLatin1::draw(const TextBuffer &text, int x, int y)
     glBindVertexArray(text.m_vao);
     glDrawArrays(GL_TRIANGLES, 0, text.m_vertexCount);
 }
+
+} // namespace mly

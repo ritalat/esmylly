@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+namespace mly {
+
 GLenum channelsToFormat(int n)
 {
     if (n == 1) {
@@ -252,3 +254,5 @@ void Cubemap::wrapping(int s, int t, int r)
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, r);
     glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
 }
+
+} // namespace mly

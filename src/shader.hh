@@ -8,6 +8,8 @@
 #include <string_view>
 #include <unordered_map>
 
+namespace mly {
+
 class MYLLY_API Shader
 {
 public:
@@ -47,3 +49,5 @@ private:
     std::unordered_map<std::string, unsigned int> m_uniformBlockIndices;
     std::unordered_map<std::string, int> m_uniformLocations;
 };
+
+} // namespace mly

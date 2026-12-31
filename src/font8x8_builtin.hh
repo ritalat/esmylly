@@ -1,11 +1,15 @@
 #pragma once
 
+#include "api_decl.hh"
+
 // Copy of SDL2's SDL_test_font.c font data, reformatted to one line per glyph
 // The font data is based on Marcel Sondaar's public domain font8_8.asm
 // and was also dumped to assets/font8x8.png
 
 #define FONT8X8_BUILTIN_NUM_GLYPHS 190
 #define FONT8X8_BUILTIN_MISSING_GLYPH 189
+
+namespace mly {
 
 static const unsigned char font8x8BuiltinData[FONT8X8_BUILTIN_NUM_GLYPHS * 8] = {
     0x18, 0x3c, 0x3c, 0x18, 0x18, 0x00, 0x18, 0x00, // 33 '!'
@@ -199,3 +203,5 @@ static const unsigned char font8x8BuiltinData[FONT8X8_BUILTIN_NUM_GLYPHS * 8] = 
     0x00, 0x33, 0x00, 0x33, 0x33, 0x3e, 0x30, 0x1f, // 255 0xff
     0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, // missing character
 };
+
+} // namespace mly

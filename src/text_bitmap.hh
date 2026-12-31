@@ -1,7 +1,7 @@
 #pragma once
 
 #include "api_decl.hh"
-#include "gllelu.hh"
+#include "esmylly.hh"
 #include "shader.hh"
 #include "texture.hh"
 
@@ -15,6 +15,8 @@
 #define FONT_NAME "font8x8.png"
 #define FONT_SIZE 8
 #define ATLAS_SIZE 16
+
+namespace mly {
 
 // Cached text object with prebuilt vertex data
 class MYLLY_API TextBuffer
@@ -80,3 +82,5 @@ private:
     glm::mat2 m_texScale;
     std::vector<float> m_strVerts;
 };
+
+} // namespace mly

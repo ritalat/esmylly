@@ -16,6 +16,8 @@
 #include <tuple>
 #include <vector>
 
+namespace mly {
+
 namespace {
 
 // Checkerboard squares are this many units across; the texture holds 2x2 of them
@@ -438,3 +440,5 @@ float Shape::halfHeight() const
 {
     return m_halfHeight;
 }
+
+} // namespace mly

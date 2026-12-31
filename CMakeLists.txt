@@ -3,13 +3,19 @@ cmake_minimum_required(VERSION 3.16)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-if(NOT CMAKE_BUILD_TYPE)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(MYLLY_TOP_LEVEL ON)
+else()
+    set(MYLLY_TOP_LEVEL OFF)
+endif()
+
+if(MYLLY_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "..." FORCE)
 endif()
 
-project(opengltest)
+project(esmylly)
 
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+if(MYLLY_TOP_LEVEL AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX ${CMAKE_SOURCE_DIR}/install CACHE PATH "..." FORCE)
 endif()
 
@@ -29,6 +35,11 @@ endif()
 add_subdirectory(external)
 
 add_subdirectory(src)
+
+# The rest is for sample programs
+if(NOT MYLLY_TOP_LEVEL)
+    return()
+endif()
 
 add_subdirectory(tests)
 
@@ -53,12 +64,12 @@ endif()
 if(EMSCRIPTEN)
     set(CMAKE_EXECUTABLE_SUFFIX ".html")
     add_compile_options(-sNO_DISABLE_EXCEPTION_CATCHING)
-    add_link_options(--embed-file ${CMAKE_SOURCE_DIR}/shaders/@shaders/
-                        --preload-file ${CMAKE_SOURCE_DIR}/assets/@assets/
-                        --shell-file=${EMSCRIPTEN_ROOT_PATH}/src/shell_minimal.html
-                        -sNO_DISABLE_EXCEPTION_CATCHING
-                        -sALLOW_MEMORY_GROWTH
-                        -sMIN_WEBGL_VERSION=2)
+    add_link_options("SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/shaders/@shaders/\""
+                     "SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/assets/@assets/\""
+                     --shell-file=${EMSCRIPTEN_ROOT_PATH}/html/shell_minimal.html
+                     -sNO_DISABLE_EXCEPTION_CATCHING
+                     -sALLOW_MEMORY_GROWTH
+                     -sMIN_WEBGL_VERSION=2)
 endif()
 
 foreach(SAMPLE ${SAMPLES})

@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <cstdlib>
 
-Camera::Camera(GLlelu *parent):
+namespace mly {
+
+Camera::Camera(EsMylly *parent):
     m_parent(parent),
     m_deltaTime(0),
     m_lastFrame(0)
@@ -162,3 +164,5 @@ const glm::mat4 &Camera::projection() const
 {
     return m_projection;
 }
+
+} // namespace mly

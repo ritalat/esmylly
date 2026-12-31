@@ -1,4 +1,4 @@
-#include "gllelu.hh"
+#include "esmylly.hh"
 
 #include "os_info.hh"
 #include "path.hh"
@@ -23,7 +23,9 @@
 
 #define WINDOW_NAME "SDL OpenGL"
 
-GLlelu::GLlelu(int argc, char *argv[], GLVersion glVersion):
+namespace mly {
+
+EsMylly::EsMylly(int argc, char *argv[], GLVersion glVersion):
     m_window(nullptr),
     m_context(nullptr),
     m_windowSize({ WINDOW_WIDTH, WINDOW_HEIGHT }),
@@ -43,7 +45,7 @@ GLlelu::GLlelu(int argc, char *argv[], GLVersion glVersion):
     }
 
     if (m_headless && !getenv("SDL_VIDEODRIVER"))
-        setenv("SDL_VIDEODRIVER", "offscreen", 1);
+        SDL_SetHint("SDL_HINT_VIDEODRIVER", "offscreen");
 
     if (argc > 0) {
         Path exe = Path(argv[0]).filename();
@@ -117,7 +119,7 @@ GLlelu::GLlelu(int argc, char *argv[], GLVersion glVersion):
         SDL_ShowWindow(m_window);
 }
 
-GLlelu::~GLlelu()
+EsMylly::~EsMylly()
 {
     if (m_context)
         SDL_GL_DestroyContext(m_context);
@@ -128,7 +130,7 @@ GLlelu::~GLlelu()
     SDL_Quit();
 }
 
-SDL_AppResult GLlelu::event(SDL_Event *event)
+SDL_AppResult EsMylly::event(SDL_Event *event)
 {
     switch(event->type) {
         case SDL_EVENT_QUIT:
@@ -187,7 +189,7 @@ SDL_AppResult GLlelu::event(SDL_Event *event)
     return SDL_APP_CONTINUE;
 }
 
-SDL_AppResult GLlelu::iterate()
+SDL_AppResult EsMylly::iterate()
 {
     if (m_headless) {
         captureFrame("out.bmp");
@@ -198,36 +200,36 @@ SDL_AppResult GLlelu::iterate()
     return SDL_APP_CONTINUE;
 }
 
-void GLlelu::windowName(std::string_view name)
+void EsMylly::windowName(std::string_view name)
 {
     SDL_SetWindowTitle(m_window, name.data());
 }
 
-void GLlelu::windowSize(int w, int h)
+void EsMylly::windowSize(int w, int h)
 {
     if (!m_fullscreen) {
         SDL_SetWindowSize(m_window, w, h);
     }
 }
 
-Size GLlelu::windowSize() const
+Size EsMylly::windowSize() const
 {
     return m_windowSize;
 }
 
-Size GLlelu::fbSize() const
+Size EsMylly::fbSize() const
 {
     return m_fbSize;
 }
 
-void GLlelu::updateWindowSize()
+void EsMylly::updateWindowSize()
 {
     SDL_GetWindowSize(m_window, &m_windowSize.width, &m_windowSize.height);
     SDL_GetWindowSizeInPixels(m_window, &m_fbSize.width, &m_fbSize.height);
     glViewport(0, 0, m_fbSize.width, m_fbSize.height);
 }
 
-void GLlelu::windowFullscreen(bool fullscreen)
+void EsMylly::windowFullscreen(bool fullscreen)
 {
     if (fullscreen != m_fullscreen) {
         if (fullscreen) {
@@ -242,28 +244,28 @@ void GLlelu::windowFullscreen(bool fullscreen)
     SDL_SetWindowFullscreen(m_window, m_fullscreen);
 }
 
-bool GLlelu::windowFullscreen() const
+bool EsMylly::windowFullscreen() const
 {
     return m_fullscreen;
 }
 
-void GLlelu::windowGrab(bool grabMouse)
+void EsMylly::windowGrab(bool grabMouse)
 {
     m_mouseGrab = grabMouse;
     SDL_SetWindowRelativeMouseMode(m_window, m_mouseGrab);
 }
 
-bool GLlelu::windowGrab() const
+bool EsMylly::windowGrab() const
 {
     return m_mouseGrab;
 }
 
-unsigned int GLlelu::windowId() const
+unsigned int EsMylly::windowId() const
 {
     return SDL_GetWindowID(m_window);
 }
 
-void GLlelu::findGamepad()
+void EsMylly::findGamepad()
 {
     int numJoysticks;
     SDL_JoystickID *joysticks = SDL_GetJoysticks(&numJoysticks);
@@ -279,17 +281,17 @@ void GLlelu::findGamepad()
     }
 }
 
-SDL_Gamepad *GLlelu::gamepad() const
+SDL_Gamepad *EsMylly::gamepad() const
 {
     return m_gamepad;
 }
 
-bool GLlelu::headless() const
+bool EsMylly::headless() const
 {
     return m_headless;
 }
 
-void GLlelu::captureFrame(std::string_view path) const
+void EsMylly::captureFrame(std::string_view path) const
 {
     size_t rowBytes = static_cast<size_t>(m_fbSize.width) * 4;
     std::vector<unsigned char> pixels(rowBytes * static_cast<size_t>(m_fbSize.height));
@@ -312,3 +314,5 @@ void GLlelu::captureFrame(std::string_view path) const
     if (!ok)
         throw std::runtime_error(std::string("Failed to save captured frame: ") + SDL_GetError());
 }
+
+} // namespace mly

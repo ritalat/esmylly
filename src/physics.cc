@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+namespace mly {
+
 namespace {
 
 // Box3D's recommended number of solver iterations per timestep
@@ -341,3 +343,5 @@ b3WorldId PhysicsWorld::id() const
 {
     return m_id;
 }
+
+} // namespace mly

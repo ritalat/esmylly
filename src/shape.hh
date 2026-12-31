@@ -8,6 +8,8 @@
 
 #include <memory>
 
+namespace mly {
+
 class Texture;
 
 struct Checkerboard
@@ -61,3 +63,5 @@ private:
     std::shared_ptr<const Material> m_material;
     Mesh m_mesh;
 };
+
+} // namespace mly

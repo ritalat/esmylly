@@ -29,6 +29,8 @@
 #define IMAGE_FILE_MACHINE_ARM64 0xAA64
 #endif
 
+namespace mly {
+
 typedef LONG (WINAPI *RtlGetVersionPtr)(OSVERSIONINFOW *);
 typedef BOOL (WINAPI *IsWow64ProcessPtr)(HANDLE, PBOOL);
 typedef BOOL (WINAPI *IsWow64Process2Ptr)(HANDLE, USHORT *, USHORT *);
@@ -123,8 +125,12 @@ void getOsInfo(char *buffer, size_t size) {
     if (size > 0)
         buffer[size - 1] = '\0';
 }
+
+} // namespace mly
 #else
 #include <sys/utsname.h>
+
+namespace mly {
 
 static void stripQuotes(char *s) {
     size_t len = strlen(s);
@@ -180,4 +186,6 @@ void getOsInfo(char *buffer, size_t size) {
         snprintf(buffer, size, "%s %s %s",
                  un.sysname, un.release, un.machine);
 }
+
+} // namespace mly
 #endif

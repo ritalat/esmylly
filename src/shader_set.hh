@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace mly {
+
 // Add a shader preprocess step to deal with permutations (glslang + spirv-cross / glslang -E ?)
 typedef uint32_t ShaderCaps;
 
@@ -50,3 +52,5 @@ private:
     std::vector<Variant> m_variants;
     std::unordered_map<ShaderCaps, Shader *> m_selected;
 };
+
+} // namespace mly

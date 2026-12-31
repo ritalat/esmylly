@@ -1,6 +1,6 @@
 #include "gui.hh"
 
-#include "gllelu.hh"
+#include "esmylly.hh"
 #include "shader.hh"
 #include "text_bitmap.hh"
 
@@ -13,6 +13,8 @@
 #include <cmath>
 #include <memory>
 #include <vector>
+
+namespace mly {
 
 // GuiPainter
 
@@ -176,7 +178,7 @@ void GuiPainter::text(const TextBuffer &text, int x, int y, const glm::vec3 &col
 
 // Gui
 
-Gui::Gui(GLlelu *app):
+Gui::Gui(EsMylly *app):
     m_app(app),
     m_painter(app->fbSize().width, app->fbSize().height),
     m_root(std::make_unique<Widget>()),
@@ -521,7 +523,7 @@ bool Gui::event(const SDL_Event *event)
 
         case SDL_EVENT_KEY_UP: {
             // Swallow the release of a consumed press, so the app doesn't act on half a keystroke
-            // (GLlelu quits on Escape release)
+            // (EsMylly quits on Escape release)
             if (event->key.scancode < SDL_SCANCODE_COUNT && m_consumedKeys[static_cast<size_t>(event->key.scancode)]) {
                 m_consumedKeys[static_cast<size_t>(event->key.scancode)] = false;
                 return true;
@@ -542,3 +544,5 @@ void Gui::draw()
     m_root->draw(m_painter);
     m_painter.end();
 }
+
+} // namespace mly

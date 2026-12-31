@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+namespace mly {
+
 class Body;
 class Shader;
 class ShaderSet;
@@ -74,3 +76,5 @@ private:
     std::vector<std::unique_ptr<Node>> m_children;
     std::unique_ptr<Body> m_body;
 };
+
+} // namespace mly

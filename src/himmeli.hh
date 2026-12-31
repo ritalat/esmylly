@@ -17,6 +17,8 @@ namespace tinygltf {
     struct Material;
 }
 
+namespace mly {
+
 class MYLLY_API Himmeli : public Node
 {
 public:
@@ -44,3 +46,5 @@ private:
     std::vector<std::unique_ptr<Texture>> m_textures;
     Texture *m_defaultTexture;
 };
+
+} // namespace mly

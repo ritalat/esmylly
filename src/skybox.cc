@@ -9,6 +9,8 @@
 #include <array>
 #include <string_view>
 
+namespace mly {
+
 // World directions of the right, down and forward axes of each cubemap face's image, in the order of GL's faces
 const glm::mat3 cubemapFaceAxes[6] = {
     { {  0.0f,  0.0f,  1.0f }, { 0.0f, -1.0f,  0.0f }, {  1.0f,  0.0f,  0.0f } }, // Right
@@ -138,3 +140,5 @@ const Cubemap &Skybox::cubemap() const
 {
     return m_cubemap;
 }
+
+} // namespace mly

@@ -17,9 +17,9 @@
 #endif
 
 #ifdef MYLLY_ENGINE
-    #define Mylly MYLLY_ENGINE
+    #define EsMylly MYLLY_ENGINE
 #else
-    #define Mylly Mylly
+    #define EsMylly EsMylly
 #endif
 
 #ifdef MYLLY_HIMMELI
